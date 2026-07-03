@@ -83,7 +83,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // 3. Suscripciones Globales de prueba
-    appBus.on('noteOn', (data) => //console.log(`MIDI In: ${data.midi}`));
-    appBus.on('modifiersUpdated', (mods) => //console.log(`Extensiones Activas:`, mods));
+    appBus.on('noteOn', (data) => console.log(`MIDI In: ${data.midi}`));
+    appBus.on('modifiersUpdated', (mods) => console.log(`Extensiones Activas:`, mods));
 });
 function showSuccess(text) { showAlert(text, 'success'); }
