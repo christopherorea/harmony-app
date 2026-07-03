@@ -1,11 +1,11 @@
 importScripts('https://unpkg.com/workbox-sw@7.0.0/dist/workbox-sw.js');
 
 self.addEventListener('install', (event) => {
-  console.log('Service Worker instalado');
+  //console.log('Service Worker instalado');
 });
 
 self.addEventListener('activate', (event) => {
-  console.log('Service Worker activado');
+  //console.log('Service Worker activado');
 });
 
 // Estrategia de Cache: Network First, fallback to Cache

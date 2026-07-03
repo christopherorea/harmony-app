@@ -18,7 +18,7 @@ class Keyboard {
         if (selectKbdMode) {
             selectKbdMode.addEventListener('change', (e) => {
                 this.layoutMode = e.target.value;
-                console.log(`Modo de teclado cambiado a: ${this.layoutMode}`);
+                //console.log(`Modo de teclado cambiado a: ${this.layoutMode}`);
             });
         }
     }
@@ -82,7 +82,7 @@ class Keyboard {
             } else if (data.type === 'dim') {
                 this.startMidi = 24; // Octava 2 base
             }
-            console.log(`[Teclado] Transponiendo base de octava (startMidi): ${this.startMidi}`);
+            //console.log(`[Teclado] Transponiendo base de octava (startMidi): ${this.startMidi}`);
             this.render();
         });
 
