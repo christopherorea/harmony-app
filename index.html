@@ -1,28 +1,30 @@
 <!DOCTYPE html>
 <html lang="es">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Web Harmony Tool</title>
-    <link rel="stylesheet" href="css/style.css"> 
+    <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#b89742">
-    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
+
 <body onload="registerSW()">
     <script src="js/pwa-registration.js"></script>
     <div class="harmony-app">
         <main class="main-workspace">
-            
+
             <!-- SECCIÓN IZQUIERDA (Círculo de Quintas y Piano Roll, con el mismo ancho) -->
             <div class="left-workspace">
                 <section class="panel circle-panel">
-                    <h2>Círculo de Quintas</h2> 
+                    <h2>Círculo de Quintas</h2>
                     <div id="circle-container"></div>
                 </section>
-                
+
                 <section class="panel keyboard-panel">
                     <div id="keyboard" class="keyboard-container"></div>
                 </section>
@@ -35,7 +37,7 @@
                     <div class="active-progression-header">
                         <h2>Progresión Activa</h2>
                         <div class="progression-top-bar" id="progression-slots"></div>
-                        
+
                         <div class="loop-control-bar">
                             <button id="btn-toggle-loop" class="btn">▶️ REPRODUCIR LOOP</button>
                             <button id="btn-clear-progression" class="btn btn-clear">🧹 LIMPIAR</button>
@@ -58,6 +60,7 @@
                         <button class="btn tab-btn active" data-tab="tab-editor">🎹 Editor de Acordes</button>
                         <button class="btn tab-btn" data-tab="tab-tonnetz">📐 Tonnetz Isomórfico</button>
                         <button class="btn tab-btn" data-tab="tab-progressions">🎼 Lista de Progresiones</button>
+                        <button class="btn tab-btn" data-tab="tab-circular">🔄 Ritmo Circular</button>
                     </div>
 
                     <!-- Contenido de las Pestañas -->
@@ -121,7 +124,7 @@
                                 <button class="btn sq ext" data-type="add" data-value="add13">Add<br>13</button>
                                 <button class="btn sq ext" data-type="sus" data-value="sus4">Sus4</button>
                                 <button class="btn sq ext" data-type="sus" data-value="sus2">Sus2</button>
-                                
+
                                 <button class="btn sq ext" data-type="mod" data-value="dim">Dim</button>
                                 <button class="btn sq ext" data-type="mod" data-value="dim7">Dim7</button>
                                 <button class="btn sq ext" data-type="mod" data-value="halfDim">Half<br>Dim</button>
@@ -138,6 +141,25 @@
                         <!-- Pestaña 3: Lista de Progresiones -->
                         <div id="tab-progressions" class="tab-content hidden">
                             <div class="preset-list" id="preset-list"></div>
+                        </div>
+
+                        <div id="tab-circular" class="tab-content hidden">
+                            <div id="circular-sequencer"
+                                style="width:100%; height: 420px; display:flex; flex-direction:column;"></div>
+                            <div style="padding: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                <button id="btn-toggle-circular" class="btn">▶️ REPRODUCIR</button>
+
+                                <select id="circular-steps"
+                                    style="background: #121214; color: #fff; border: 1px solid #b89742; border-radius: 4px; padding: 4px;">
+                                    <option value="4">4 Pasos</option>
+                                    <option value="8">8 Pasos</option>
+                                    <option value="16">16 Pasos</option>
+                                    <option value="32" selected>32 Pasos</option>
+                                </select>
+
+                                <input type="range" id="circular-bpm" min="40" max="200" value="90">
+                                <span id="circular-bpm-val">90</span>
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -184,6 +206,8 @@
     <script src="js/components/ModifierEditor.js"></script>
     <script src="js/components/InteractiveTonnetz.js"></script>
     <script src="js/components/Keyboard.js"></script>
+    <script src="js/components/CircularSequencer.js"></script>
     <script src="js/main.js"></script>
 </body>
+
 </html>

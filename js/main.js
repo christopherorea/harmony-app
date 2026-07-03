@@ -1,5 +1,5 @@
 document.addEventListener('DOMContentLoaded', () => {
-    console.log("Iniciando Harmony Tool...");
+    //console.log("Iniciando Harmony Tool...");
 
     // 1. Motores Core
     const midiManager = new MidiManager(appBus);
@@ -12,6 +12,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const progressionManager = new ProgressionManager(appBus);
     const interactiveTonnetz = new InteractiveTonnetz(appBus);
     const keyboard = new Keyboard(appBus, 'keyboard');
+    
+    const circularSequencer = new CircularSequencer(appBus);  
 
     // Inicializamos UI con una progresión por defecto
     progressionManager.loadProgression('popClassic2');
@@ -29,7 +31,7 @@ document.addEventListener('DOMContentLoaded', () => {
         appState.currentKey = newKey;
         appState.currentMode = newMode;
         
-        console.log(`Actualizando Contexto Global: ${newKey} (${newMode})`);
+        //console.log(`Actualizando Contexto Global: ${newKey} (${newMode})`);
         
         // 1. Propagar al Círculo de Quintas
         const targetArray = newMode === 'aeolian' ? circle.minors : circle.majors;
@@ -51,7 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Escuchar cambios de la progresión para sincronizar el Círculo de Quintas
     appBus.on('progressionUpdated', (data) => {
-        console.log("Sincronizando Progresión con Círculo de Quintas...");
+        //console.log("Sincronizando Progresión con Círculo de Quintas...");
         // Resaltar exactamente los acordes que componen la progresión activa en el círculo
         circle.highlightProgressionChords(data.mappedChords);
     });
@@ -68,7 +70,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Puente de Sincronización Armónica y Propagación de Estado
     appBus.on('chordDetected', (chordData) => {
-        console.log("Acorde Detectado en AppBus:", chordData);
+        //console.log("Acorde Detectado en AppBus:", chordData);
         // 1. Actualizar el Círculo de Quintas con la tónica y el modo correcto
         circle.highlightKeyGroup(chordData.rootIndex, chordData.mode);
         
@@ -81,7 +83,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     // 3. Suscripciones Globales de prueba
-    appBus.on('noteOn', (data) => console.log(`MIDI In: ${data.midi}`));
-    appBus.on('modifiersUpdated', (mods) => console.log(`Extensiones Activas:`, mods));
+    appBus.on('noteOn', (data) => //console.log(`MIDI In: ${data.midi}`));
+    appBus.on('modifiersUpdated', (mods) => //console.log(`Extensiones Activas:`, mods));
 });
 function showSuccess(text) { showAlert(text, 'success'); }

@@ -15,7 +15,7 @@ class MidiManager {
     onSuccess(midiAccess) {
         const inputs = midiAccess.inputs.values();
         for (let input = inputs.next(); input && !input.done; input = inputs.next()) {
-            console.log(`Conectado a: ${input.value.name}`);
+            //console.log(`Conectado a: ${input.value.name}`);
             input.value.onmidimessage = this.handleMessage.bind(this);
         }
     }

@@ -4,38 +4,37 @@ class InteractiveTonnetz {
         this.container = document.getElementById('tonnetz-canvas');
         this.viewEditor = document.getElementById('tab-editor');
         this.viewTonnetz = document.getElementById('tab-tonnetz');
-        this.activeKeys = new Set(); 
-        this.keyToMidiMap = { 
-            'q': 60, 
-            'w': 67, 
-            'e': 64, 
-            'r': 63  
+        this.activeKeys = new Set();
+        this.keyToMidiMap = {
+            'q': 60,
+            'w': 67,
+            'e': 64,
+            'r': 63
         };
-        this.midiToNodeMap = new Map(); 
-        this.radius = 22; // Radio de cada nodo para diseño estético
-        this.startMidi = 48; // Octava base inicial (Do de la octava 3)
-        this.activeMidiNotes = new Set(); // Notas activas reproducidas actualmente
+        this.midiToNodeMap = new Map();
+        this.radius = 22; 
+        this.startMidi = 48; 
+        this.activeMidiNotes = new Set(); 
 
-        this.drawBasicGrid(); 
+        this.drawBasicGrid();
         this.attachKeyboardEvents();
         this.initEvents();
+        this.activeElementNotes = new Map();
     }
 
     initEvents() {
-        // Escuchar el cambio de tonalidad del Círculo de Quintas para ajustar la octava base del Tonnetz
         this.bus.on('keyChanged', (data) => {
             if (data.type === 'maj') {
-                this.startMidi = 48; // Octava 4 base (con Do central en 60, startMidi=48)
+                this.startMidi = 48; 
             } else if (data.type === 'min') {
-                this.startMidi = 36; // Octava 3 base (con Do central en 48, startMidi=36)
+                this.startMidi = 36; 
             } else if (data.type === 'dim') {
-                this.startMidi = 24; // Octava 2 base (con Do central en 36, startMidi=24)
+                this.startMidi = 24; 
             }
-            console.log(`[Tonnetz] Transponiendo base de octava (startMidi): ${this.startMidi}`);
+            //console.log(`[Tonnetz] Transponiendo base de octava (startMidi): ${this.startMidi}`);
             this.drawBasicGrid();
         });
 
-        // Escuchar notas físicas u on-screen para encender/apagar dinámicamente los nodos de Tonnetz
         this.bus.on('noteOn', (data) => {
             this.activeMidiNotes.add(data.midi);
             this.highlightTriangles(this.activeMidiNotes);
@@ -49,6 +48,122 @@ class InteractiveTonnetz {
                 this.highlightTriangles(this.activeMidiNotes);
             }
         });
+
+        this.activeModifiers = [];
+        this.bus.on('modifiersUpdated', (mods) => {
+            this.activeModifiers = mods;
+
+            // CORRECCIÓN: Solo aplicar extensiones dinámicamente si hay un acorde activo (3 o más notas)
+            if (this.activeMidiNotes.size >= 3) {
+                const rootMidi = Math.min(...this.activeMidiNotes);
+                const extendedNotes = this.getExtendedNotes(rootMidi, mods);
+
+                extendedNotes.forEach(midi => {
+                    this.bus.emit('noteOn', { midi, velocity: 80 });
+                });
+            }
+        });
+    }
+
+    getExtendedNotes(rootMidi, modifiers, chordType = 'maj') {
+        // Usamos un Set para evitar calcular notas duplicadas
+        let intervals = new Set();
+        
+        // 1. Tríada base según el tipo de cara (Mayor o Menor)
+        if (chordType === 'min') {
+            intervals.add(0).add(3).add(7);
+        } else if (chordType === 'dim') {
+            intervals.add(0).add(3).add(6);
+        } else {
+            intervals.add(0).add(4).add(7); // Mayor por defecto
+        }
+
+        // 2. Modificaciones que ALTERAN la tríada base (Overrides / Sus)
+        if (modifiers.includes('aug')) {
+            intervals.delete(7);
+            intervals.add(8);   // Quinta aumentada
+        }
+        if (modifiers.includes('dim') || modifiers.includes('dim7') || modifiers.includes('halfDim')) {
+            intervals.delete(4); // Quitamos 3ra mayor si la hubiera
+            intervals.delete(7); // Quitamos 5ta justa si la hubiera
+            intervals.add(3);    // Forzamos 3ra menor
+            intervals.add(6);    // Forzamos 5ta disminuida
+        }
+        if (modifiers.includes('sus2')) {
+            intervals.delete(3); // Quitamos 3ra menor
+            intervals.delete(4); // Quitamos 3ra mayor
+            intervals.add(2);    // Agregamos 2da mayor
+        }
+        if (modifiers.includes('sus4')) {
+            intervals.delete(3); 
+            intervals.delete(4);
+            intervals.add(5);    // Agregamos 4ta justa
+        }
+
+        // 3. Extensiones (Adiciones)
+        modifiers.forEach(mod => {
+            switch (mod) {
+                // Extensiones simples
+                case '6': intervals.add(9); break;
+                case '7': intervals.add(10); break;
+                case 'maj7': intervals.add(11); break;
+                
+                case 'b9': intervals.add(13); break;
+                case '9': case 'add9': intervals.add(14); break;
+                case '#9': intervals.add(15); break;
+                
+                case '11': case 'add11': intervals.add(17); break;
+                case '#11': intervals.add(18); break;
+                
+                case 'b13': intervals.add(20); break;
+                case '13': case 'add13': intervals.add(21); break;
+
+                // Combinaciones específicas
+                case '7#9': 
+                    intervals.add(10); // 7ma menor
+                    intervals.add(15); // 9na aumentada
+                    break;
+
+                // Extensiones compuestas (Majors)
+                case 'maj9':
+                    intervals.add(11); // maj7
+                    intervals.add(14); // 9
+                    break;
+                case 'maj11':
+                    intervals.add(11);
+                    intervals.add(14);
+                    intervals.add(17); // 11
+                    break;
+                case 'maj13':
+                    intervals.add(11);
+                    intervals.add(14);
+                    intervals.add(17);
+                    intervals.add(21); // 13
+                    break;
+
+                // Acordes disminuidos con séptima
+                case 'dim7':
+                    intervals.add(9); // 7ma disminuida (equivale a una 6ta mayor, pero teóricamente es bb7)
+                    break;
+                case 'halfDim':
+                    intervals.add(10); // 7ma menor
+                    break;
+            }
+        });
+
+        // Convertimos los intervalos relativos a notas MIDI reales
+        let midiNotes = Array.from(intervals).map(i => rootMidi + i);
+
+        // 4. Modificadores de Raíz (Bajos)
+        // Agregan la nota fundamental octavada hacia abajo para darle cuerpo al acorde
+        if (modifiers.includes('-12')) {
+            midiNotes.push(rootMidi - 12);
+        }
+        if (modifiers.includes('-24')) {
+            midiNotes.push(rootMidi - 24);
+        }
+
+        return midiNotes;
     }
 
     drawBasicGrid() {
@@ -60,9 +175,9 @@ class InteractiveTonnetz {
             .append('svg')
             .attr('width', '100%')
             .attr('height', '100%')
-            .style('background', '#08080a'); // Fondo negro/oscuro elegante
+            .style('background', '#08080a'); 
 
-        const u = 80; // Aumentado de 55 a 80 para hacer la red más amplia y espaciosa
+        const u = 80; 
         const yUnit = u * Math.sqrt(3);
 
         const cx = width / 2;
@@ -71,17 +186,11 @@ class InteractiveTonnetz {
         const noteNames = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'G#', 'A', 'Bb', 'B'];
         const nodesData = [];
 
-        // Determinar límites del bucle para cubrir completamente el lienzo con un Tonnetz infinito y continuo
         const colsRange = Math.ceil(width / u) + 2;
         const rowsRange = Math.ceil(height / yUnit) + 2;
 
-        // Generar nodos de tipo A y tipo B de forma entrelazada (Triangular Lattice)
-        // Matematica Riemanniana:
-        // pitch_A = i - 7*j
-        // pitch_B = pitch_A + 4 (Tercera Mayor hacia abajo-derecha)
         for (let j = -colsRange; j <= colsRange; j++) {
             for (let i = -rowsRange; i <= rowsRange; i++) {
-                // Nodo A
                 const xA = cx - j * u;
                 const yA = cy + i * yUnit;
                 const pitchA = ((i - 7 * j) % 12 + 12) % 12;
@@ -96,7 +205,6 @@ class InteractiveTonnetz {
                 };
                 nodesData.push(nodeA);
 
-                // Nodo B (desplazado para completar la red triangular perfecta)
                 const xB = cx - (j - 0.5) * u;
                 const yB = cy + (i + 0.5) * yUnit;
                 const pitchB = ((i - 7 * j + 4) % 12 + 12) % 12;
@@ -113,13 +221,10 @@ class InteractiveTonnetz {
             }
         }
 
-        // Filtrar nodos visibles con un margen para evitar cortes abruptos en el borde
         const visibleNodes = nodesData.filter(n => n.x >= -u && n.x <= width + u && n.y >= -u && n.y <= height + u);
 
-        // Construcción geométrica de caras de triángulos de forma 100% robusta
-        // Uniendo tríos de nodos que se encuentran exactamente a distancia 'u' (equiláteros)
         const triangles = [];
-        const threshold = 1.5; // Margen de tolerancia para coma flotante
+        const threshold = 1.5; 
         const n = visibleNodes.length;
 
         for (let i = 0; i < n; i++) {
@@ -137,8 +242,6 @@ class InteractiveTonnetz {
                     const d23 = Math.hypot(n2.x - n3.x, n2.y - n3.y);
                     if (Math.abs(d23 - u) > threshold) continue;
 
-                    // ¡Triángulo regular detectado!
-                    // Analizamos si la tríada es Mayor o Menor encontrando la nota raíz (fundamental)
                     let chordType = 'unknown';
                     const vertices = [n1, n2, n3];
 
@@ -164,18 +267,16 @@ class InteractiveTonnetz {
             }
         }
 
-        // 1. Dibujar las caras de los triángulos (Polígonos de fondo)
         const faces = svg.selectAll('.tonnetz-face')
             .data(triangles).enter()
             .append('polygon')
             .attr('class', 'tonnetz-face')
             .attr('points', d => d.vertices.map(v => `${v.x},${v.y}`).join(' '))
             .attr('fill', d => d.type === 'major' ? 'rgba(245, 176, 65, 0.02)' : 'rgba(79, 168, 255, 0.02)')
-            .attr('stroke', 'rgba(184, 151, 66, 0.15)') // Líneas doradas hermosas
+            .attr('stroke', 'rgba(184, 151, 66, 0.15)') 
             .attr('stroke-width', 1.2)
             .style('cursor', 'pointer');
 
-        // Añadir etiquetas de notas en el centro de cada triángulo
         svg.selectAll('.tonnetz-label')
             .data(triangles).enter()
             .append('text')
@@ -189,7 +290,6 @@ class InteractiveTonnetz {
             .style('font-family', 'monospace')
             .style('pointer-events', 'none')
             .text(d => {
-                // Encontrar la nota raíz del acorde para mostrarla
                 let root = '';
                 const vertices = d.vertices;
                 for (let v of vertices) {
@@ -206,43 +306,96 @@ class InteractiveTonnetz {
                 return d.type === 'minor' ? root.toLowerCase() : root;
             });
 
-        // Hacer que las caras respondan al clic (reproduce la tríada)
+        this.findTriangleRoot = (triangle) => {
+            const vertices = triangle.vertices;
+            for (let v of vertices) {
+                const otherPitches = vertices.filter(x => x !== v).map(x => (x.pitch - v.pitch + 12) % 12);
+                if (otherPitches.includes(4) && otherPitches.includes(7)) {
+                    return v;  
+                }
+                if (otherPitches.includes(3) && otherPitches.includes(7)) {
+                    return v;  
+                }
+            }
+            return vertices[0];  
+        }
+
         faces.on('mousedown', (event, d) => {
-            d.midiNotes.forEach(midi => this.bus.emit('noteOn', { midi, velocity: 80 }));
+            const triadNotes = d.midiNotes;
+            const root = this.findTriangleRoot(d);
+            
+            // CORRECCIÓN: Pasar el chordType correcto para construir la tríada + extensiones adecuadamente
+            const chordType = d.type === 'minor' ? 'min' : 'maj';
+            const extendedNotes = this.getExtendedNotes(root.midi, this.activeModifiers, chordType);
+
+            const allNotes = [...new Set([...triadNotes, ...extendedNotes])];
+
+            allNotes.forEach(midi => {
+                this.bus.emit('noteOn', { midi, velocity: 80 });
+            });
+
+            const triangleKey = d.vertices.map(v => v.key).join('_');
+            this.activeElementNotes.set(triangleKey, allNotes);
         });
 
         faces.on('mouseup', (event, d) => {
-            d.midiNotes.forEach(midi => this.bus.emit('noteOff', { midi }));
+            const triangleKey = d.vertices.map(v => v.key).join('_');
+            const notesToOff = this.activeElementNotes.get(triangleKey) || d.midiNotes;
+            notesToOff.forEach(midi => this.bus.emit('noteOff', { midi }));
+            this.activeElementNotes.delete(triangleKey);
         });
 
         faces.on('mouseleave', (event, d) => {
             if (event.buttons === 1) {
-                d.midiNotes.forEach(midi => this.bus.emit('noteOff', { midi }));
+                const triangleKey = d.vertices.map(v => v.key).join('_');
+                const notesToOff = this.activeElementNotes.get(triangleKey) || d.midiNotes;
+                notesToOff.forEach(midi => this.bus.emit('noteOff', { midi }));
+                this.activeElementNotes.delete(triangleKey);
             }
         });
 
-        // Soporte táctil mejorado para caras (Glide/Slide)
+        // CORRECCIÓN: Soporte táctil mejorado calculando también las extensiones
         faces.on('touchstart', (event, d) => {
             event.preventDefault();
             this.currentActiveChord = d;
-            d.midiNotes.forEach(midi => this.bus.emit('noteOn', { midi, velocity: 80 }));
+            
+            const root = this.findTriangleRoot(d);
+            const chordType = d.type === 'minor' ? 'min' : 'maj';
+            const extendedNotes = this.getExtendedNotes(root.midi, this.activeModifiers, chordType);
+            const allNotes = [...new Set([...d.midiNotes, ...extendedNotes])];
+            
+            allNotes.forEach(midi => this.bus.emit('noteOn', { midi, velocity: 80 }));
+            const triangleKey = d.vertices.map(v => v.key).join('_');
+            this.activeElementNotes.set(triangleKey, allNotes);
         });
 
         faces.on('touchmove', (event) => {
             event.preventDefault();
-            
-            // En touchmove, D3 no pasa automáticamente el dato 'd' del elemento
-            // Necesitamos encontrar qué elemento está bajo el dedo
+
             const touch = event.touches[0];
             const target = document.elementFromPoint(touch.clientX, touch.clientY);
-            
+
             if (target && target.classList.contains('tonnetz-face')) {
                 const d = d3.select(target).datum();
                 if (this.currentActiveChord && this.currentActiveChord !== d) {
-                    // Apagar el acorde anterior
-                    this.currentActiveChord.midiNotes.forEach(midi => this.bus.emit('noteOff', { midi }));
-                    // Encender el nuevo
-                    d.midiNotes.forEach(midi => this.bus.emit('noteOn', { midi, velocity: 80 }));
+                    
+                    // Apagar acorde anterior usando su clave
+                    const oldKey = this.currentActiveChord.vertices.map(v => v.key).join('_');
+                    const notesToOff = this.activeElementNotes.get(oldKey) || this.currentActiveChord.midiNotes;
+                    notesToOff.forEach(midi => this.bus.emit('noteOff', { midi }));
+                    this.activeElementNotes.delete(oldKey);
+
+                    // Encender nuevo acorde con extensiones
+                    const root = this.findTriangleRoot(d);
+                    const chordType = d.type === 'minor' ? 'min' : 'maj';
+                    const extendedNotes = this.getExtendedNotes(root.midi, this.activeModifiers, chordType);
+                    const allNotes = [...new Set([...d.midiNotes, ...extendedNotes])];
+
+                    allNotes.forEach(midi => this.bus.emit('noteOn', { midi, velocity: 80 }));
+                    
+                    const newKey = d.vertices.map(v => v.key).join('_');
+                    this.activeElementNotes.set(newKey, allNotes);
+                    
                     this.currentActiveChord = d;
                 }
             }
@@ -250,11 +403,13 @@ class InteractiveTonnetz {
 
         faces.on('touchend', (event, d) => {
             event.preventDefault();
-            d.midiNotes.forEach(midi => this.bus.emit('noteOff', { midi }));
+            const triangleKey = d.vertices.map(v => v.key).join('_');
+            const notesToOff = this.activeElementNotes.get(triangleKey) || d.midiNotes;
+            notesToOff.forEach(midi => this.bus.emit('noteOff', { midi }));
+            this.activeElementNotes.delete(triangleKey);
             this.currentActiveChord = null;
         });
 
-        // 2. Dibujar los nodos (Círculos)
         const nodes = svg.selectAll('.tonnetz-node')
             .data(visibleNodes).enter()
             .append('g')
@@ -265,7 +420,7 @@ class InteractiveTonnetz {
         nodes.append('circle')
             .attr('r', this.radius - 4)
             .attr('fill', '#121214')
-            .attr('stroke', '#b89742') // Bordes dorados majestuosos como en la imagen
+            .attr('stroke', '#b89742') 
             .attr('stroke-width', 1.5);
 
         nodes.append('text')
@@ -277,41 +432,48 @@ class InteractiveTonnetz {
             .style('font-weight', '600')
             .style('pointer-events', 'none');
 
-        // Mapear los grupos D3 para actualizaciones visuales rápidas
         this.midiToNodeMap.clear();
         nodes.each((d, i, n) => this.midiToNodeMap.set(d.midi, d3.select(n[i])));
 
-        // Del Tonnetz hacia la App (Clic en un nodo individual)
+        // CORRECCIÓN: Nodos individuales disparan solo su propia nota, sin invocar getExtendedNotes
         nodes.on('mousedown', (event, d) => {
-            this.bus.emit('noteOn', { midi: d.midi, velocity: 100 });
+            this.bus.emit('noteOn', { midi: d.midi, velocity: 80 });
+            this.activeElementNotes.set(d.key, [d.midi]);
         });
 
         nodes.on('mouseup', (event, d) => {
-            this.bus.emit('noteOff', { midi: d.midi });
-        });
-        
-        nodes.on('mouseleave', (event, d) => {
-            if (event.buttons === 1) {
-                this.bus.emit('noteOff', { midi: d.midi });
-            }
+            const notesToOff = this.activeElementNotes.get(d.key) || [d.midi];
+            notesToOff.forEach(midi => this.bus.emit('noteOff', { midi }));
+            this.activeElementNotes.delete(d.key);
         });
 
-        // Soporte táctil completo para nodos
+        nodes.on('mouseleave', (event, d) => {
+            if (event.buttons === 1) {
+                const notesToOff = this.activeElementNotes.get(d.key) || [d.midi];
+                notesToOff.forEach(midi => this.bus.emit('noteOff', { midi }));
+                this.activeElementNotes.delete(d.key);
+            }
+        });
+        
+        // CORRECCIÓN: Los eventos touch de nodos ahora guardan el estado apropiadamente si es necesario 
+        // (aunque noteOn/noteOff directos también funcionan bien aquí por diseño)
         nodes.on('touchstart', (event, d) => {
             event.preventDefault();
             this.bus.emit('noteOn', { midi: d.midi, velocity: 100 });
+            this.activeElementNotes.set(d.key, [d.midi]);
         });
 
         nodes.on('touchend', (event, d) => {
             event.preventDefault();
-            this.bus.emit('noteOff', { midi: d.midi });
+            const notesToOff = this.activeElementNotes.get(d.key) || [d.midi];
+            notesToOff.forEach(midi => this.bus.emit('noteOff', { midi }));
+            this.activeElementNotes.delete(d.key);
         });
     }
 
     highlightTriangles(activeMidiNotes) {
         const activePitches = new Set(Array.from(activeMidiNotes).map(m => m % 12));
-        
-        // 1. Iluminar caras (triángulos) si sus 3 vértices están encendidos
+
         d3.selectAll('.tonnetz-face')
             .transition().duration(100)
             .attr('fill', d => {
@@ -326,7 +488,6 @@ class InteractiveTonnetz {
                 return allActive ? '#ffffff' : 'rgba(184, 151, 66, 0.15)';
             });
 
-        // 2. Iluminar nodos
         d3.selectAll('.tonnetz-node circle')
             .transition().duration(100)
             .attr('fill', d => activePitches.has(d.pitch) ? '#ffd700' : '#121214')

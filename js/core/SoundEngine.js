@@ -60,7 +60,7 @@ class SoundEngine {
                         }
                     });
                 }
-                console.log(`Estado de audio: ${this.muted ? 'Silenciado' : 'Activo y Reseteado'}`);
+                //console.log(`Estado de audio: ${this.muted ? 'Silenciado' : 'Activo y Reseteado'}`);
             });
         }
     }
@@ -73,7 +73,7 @@ class SoundEngine {
                     type: type
                 }
             });
-            console.log(`Tipo de sintetizador cambiado a: ${type}`);
+            //console.log(`Tipo de sintetizador cambiado a: ${type}`);
         });
 
         // Escuchar cuando se presiona una nota
@@ -82,7 +82,7 @@ class SoundEngine {
             if (!this.audioStarted) {
                 await Tone.start();
                 this.audioStarted = true;
-                console.log("Audio Context Iniciado");
+                //console.log("Audio Context Iniciado");
             }
             
             const midi = data.midi;
