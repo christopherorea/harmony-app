@@ -2,12 +2,12 @@ class CircularSequencer {
     constructor(bus) {
         this.bus = bus;
         this.container = document.getElementById('circular-sequencer');
-        this.steps = 32; 
+        this.steps = 32;
         this.currentStep = 0;
         this.isPlaying = false;
         this.loopInterval = null;
         this.bpm = 90;
-        this.stepAssignments = new Map(); 
+        this.stepAssignments = new Map();
         this.currentProgression = [];
         this.activeChordIndex = null; // NUEVO: Acorde seleccionado como "pincel"
 
@@ -70,8 +70,8 @@ class CircularSequencer {
     }
 
     drawCircle() {
-        this.container.innerHTML = ''; 
-        
+        this.container.innerHTML = '';
+
         const svg = d3.select(this.container)
             .append('svg')
             .attr('width', '100%')
@@ -155,14 +155,14 @@ class CircularSequencer {
         if (!panel) {
             panel = document.createElement('div');
             panel.className = 'chord-assignment-panel';
-            Object.assign(panel.style, {  
-                position: 'static',  
-                marginTop: '10px',  
-                background: '#121214',  
-                border: '1px solid #b89742',  
-                padding: '10px',  
-                color: 'white',  
-                borderRadius: '8px'  
+            Object.assign(panel.style, {
+                position: 'static',
+                marginTop: '10px',
+                background: '#121214',
+                border: '1px solid #b89742',
+                padding: '10px',
+                color: 'white',
+                borderRadius: '8px'
             });
             this.container.appendChild(panel);
         }
@@ -185,7 +185,7 @@ class CircularSequencer {
         `;
 
         const buttons = panel.querySelectorAll('.chord-option-btn');
-        
+
         buttons.forEach(btn => {
             btn.addEventListener('click', (e) => {
                 // Resetear estilos de todos los botones
@@ -196,7 +196,7 @@ class CircularSequencer {
                 // Encender el seleccionado
                 e.target.style.background = '#4fa8ff';
                 e.target.style.color = '#000';
-                
+
                 this.activeChordIndex = parseInt(e.target.dataset.chordIndex);
             });
         });
@@ -215,8 +215,8 @@ class CircularSequencer {
         const assignment = this.stepAssignments.get(stepIndex);
 
         // Definir colores dependiendo del tipo
-        const fill = assignment 
-            ? (assignment.type === 'sustain' ? 'rgba(79, 168, 255, 0.9)' : 'rgba(79, 168, 255, 0.4)') 
+        const fill = assignment
+            ? (assignment.type === 'sustain' ? 'rgba(79, 168, 255, 0.9)' : 'rgba(79, 168, 255, 0.4)')
             : '#333';
         const stroke = assignment ? '#4fa8ff' : '#b89742';
 
@@ -264,7 +264,7 @@ class CircularSequencer {
             clearInterval(this.loopInterval);
             this.loopInterval = null;
         }
-        
+
         // NUEVO: Apagar cualquier nota que haya quedado sostenida
         this.turnOffActiveNotes();
 
@@ -273,16 +273,16 @@ class CircularSequencer {
             const node = d3.select(nodes[i]);
             const idx = parseInt(node.attr('data-step'));
             const assignment = this.stepAssignments.get(idx);
-            
+
             // Actualizar usando la nueva lógica de visuales
-            const originalFill = assignment 
-                ? (assignment.type === 'sustain' ? 'rgba(79, 168, 255, 0.9)' : 'rgba(79, 168, 255, 0.4)') 
+            const originalFill = assignment
+                ? (assignment.type === 'sustain' ? 'rgba(79, 168, 255, 0.9)' : 'rgba(79, 168, 255, 0.4)')
                 : '#333';
-                
+
             node.attr('fill', originalFill);
         });
-        
-        this.currentStep = 0; 
+
+        this.currentStep = 0;
     }
 
     playStep(stepIndex) {
@@ -295,15 +295,15 @@ class CircularSequencer {
 
         if (assignment) {
             const notes = this.getChordMidiNotes(assignment.chord);
-            
+
             notes.forEach(midi => {
                 this.bus.emit('noteOn', { midi, velocity: 85 });
-                
+
                 if (assignment.type === 'staccato') {
                     // Comportamiento original: se apaga rápido
                     setTimeout(() => {
                         this.bus.emit('noteOff', { midi });
-                    }, 150); 
+                    }, 150);
                 } else {
                     // Comportamiento Sustain: lo guardamos para apagarlo cuando llegue el siguiente acorde
                     this.activeNotes.add(midi);
@@ -326,7 +326,7 @@ class CircularSequencer {
     }
 
     getChordMidiNotes(chordObj) {
-        const chordName = chordObj.chord; 
+        const chordName = chordObj.chord;
         const parts = chordName.split(' ');
         let root = parts[0];
         let type = 'maj';
@@ -340,5 +340,41 @@ class CircularSequencer {
         const baseMidi = 48 + (noteMap[root] ?? 0);
         let intervals = type === 'min' ? [0, 3, 7] : type === 'dim' ? [0, 3, 6] : [0, 4, 7];
         return intervals.map(i => baseMidi + i);
+    }
+
+    // Agrega este método en CircularSequencer
+    exportToStrudel() {
+        let strudelPattern = [];
+
+        // Recorremos los 32 pasos (o los que tengas configurados)
+        for (let i = 0; i < this.steps; i++) {
+            const assignment = this.stepAssignments.get(i);
+
+            if (assignment) {
+                // Obtenemos los números MIDI del acorde y los traducimos
+                const midiNotes = this.getChordMidiNotes(assignment.chord);
+                const strudelNotes = midiNotes.map(midi => this.midiToStrudel(midi));
+
+                // Si es staccato, lo agrupamos como acorde. Si es sustain, podríamos añadirle un modificador o dejarlo igual.
+                const chordString = `[${strudelNotes.join(', ')}]`;
+                strudelPattern.push(chordString);
+            } else {
+                // Si el paso está vacío, agregamos un silencio de Strudel (~)
+                strudelPattern.push('~');
+            }
+        }
+
+        // Unimos todo el patrón
+        const finalSequence = strudelPattern.join(' ');
+
+        // Emitimos el evento para que Strudel lo cache
+        this.bus.emit('injectToEditor', `s("sine")\n  .note("${finalSequence}")\n  .cpm(${this.bpm})`);
+    }
+
+    // Y un helper rápido que necesitas en CircularSequencer (copiado del que hicimos arriba):
+    midiToStrudel(midi) {
+        const notes = ['c', 'cs', 'd', 'ds', 'e', 'f', 'fs', 'g', 'gs', 'a', 'as', 'b']; // A Strudel le gustan las 's' para sostenidos en acordes
+        const octave = Math.floor(midi / 12) - 1;
+        return `${notes[midi % 12]}${octave}`;
     }
 }

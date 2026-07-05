@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const midiManager = new MidiManager(appBus);
     const soundEngine = new SoundEngine(appBus); 
     const musicTheory = new MusicTheory(appBus); // ¡Agregamos el cerebro aquí!
+    const strudelCoder = new StrudelLiveCoder(appBus);
 
     // 2. Instanciación de la Interfaz
     const circle = new CircleOfFifths(appBus, 'circle-container');

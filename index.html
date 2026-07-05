@@ -61,6 +61,7 @@
                         <button class="btn tab-btn" data-tab="tab-tonnetz">📐 Tonnetz Isomórfico</button>
                         <button class="btn tab-btn" data-tab="tab-progressions">🎼 Lista de Progresiones</button>
                         <button class="btn tab-btn" data-tab="tab-circular">🔄 Ritmo Circular</button>
+                        <button class="btn tab-btn" data-tab="tab-strudel">🍩 Strudel</button>
                     </div>
 
                     <!-- Contenido de las Pestañas -->
@@ -75,7 +76,9 @@
                                         <option value="square">Squared (Cuadrada)</option>
                                         <option value="triangle">Triangle (Triangular)</option>
                                         <option value="sawtooth">Sawtooth (Sierra)</option>
-                                        <option value="noise">Noise (Ruido)</option>
+                                        <option value="white">Noise (Ruido)</option>
+                                        <option value="pink">Pink Noise (Ruido Rosa)</option>
+                                        <option value="brown">Brown Noise (Ruido Marrón)</option>
                                     </select>
                                 </div>
 
@@ -162,6 +165,11 @@
                                 <span id="circular-bpm-val">90</span>
                             </div>
                         </div>
+
+                        <!-- Pestaña 4: Strudel -->
+                        <div id="tab-strudel" class="tab-content hidden">
+                            <div id="strudel-container" style="width:100%; display:flex; flex-direction:column;"></div>
+                        </div>
                     </div>
                 </section>
             </div>
@@ -195,7 +203,7 @@
             });
         </script>
     </div>
-
+    <script src="https://unpkg.com/@strudel/web@1.0.3"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
     <script src="https://d3js.org/d3.v7.min.js"></script>
     <script src="js/core/EventBus.js"></script>
@@ -208,6 +216,7 @@
     <script src="js/components/InteractiveTonnetz.js"></script>
     <script src="js/components/Keyboard.js"></script>
     <script src="js/components/CircularSequencer.js"></script>
+    <script src="js/core/StrudelLiveCoder.js"></script>
     <script src="js/main.js"></script>
 </body>
 
