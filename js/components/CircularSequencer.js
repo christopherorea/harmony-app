@@ -11,6 +11,9 @@ class CircularSequencer {
         this.currentProgression = [];
         this.activeChordIndex = null; // NUEVO: Acorde seleccionado como "pincel"
 
+        // añadiendo notas sostenidas
+        this.activeNotes = new Set();
+
         this.initDOM();
         this.initEvents();
         this.drawCircle();
@@ -126,16 +129,22 @@ class CircularSequencer {
     }
 
     handleStepClick(stepIndex) {
-        // Modo Pincel: Solo acciona si hay un acorde seleccionado
         if (this.activeChordIndex !== null) {
             const currentAssigned = this.stepAssignments.get(stepIndex);
             const selectedChord = this.currentProgression[this.activeChordIndex];
 
-            // Si haces clic y ya tiene el mismo acorde, lo borra (Toggle)
-            if (currentAssigned === selectedChord) {
-                this.stepAssignments.delete(stepIndex);
+            // Lógica de ciclo: Staccato -> Sustain -> Borrar
+            if (currentAssigned && currentAssigned.chord === selectedChord) {
+                if (currentAssigned.type === 'staccato') {
+                    // Si ya era staccato, lo pasamos a sustain
+                    this.stepAssignments.set(stepIndex, { chord: selectedChord, type: 'sustain' });
+                } else {
+                    // Si era sustain, lo borramos
+                    this.stepAssignments.delete(stepIndex);
+                }
             } else {
-                this.stepAssignments.set(stepIndex, selectedChord);
+                // Nuevo acorde, por defecto entra como staccato
+                this.stepAssignments.set(stepIndex, { chord: selectedChord, type: 'staccato' });
             }
             this.updateStepVisual(stepIndex);
         }
@@ -203,16 +212,35 @@ class CircularSequencer {
     }
 
     updateStepVisual(stepIndex) {
-        const chord = this.stepAssignments.get(stepIndex);
+        const assignment = this.stepAssignments.get(stepIndex);
+
+        // Definir colores dependiendo del tipo
+        const fill = assignment 
+            ? (assignment.type === 'sustain' ? 'rgba(79, 168, 255, 0.9)' : 'rgba(79, 168, 255, 0.4)') 
+            : '#333';
+        const stroke = assignment ? '#4fa8ff' : '#b89742';
 
         d3.select(`.sequencer-step-circle[data-step="${stepIndex}"]`)
-            .attr('fill', chord ? 'rgba(79, 168, 255, 0.4)' : '#333')
-            .attr('stroke', chord ? '#4fa8ff' : '#b89742')
+            .attr('fill', fill)
+            .attr('stroke', stroke)
             .attr('stroke-width', 1);
 
-        const label = chord ? `${chord.roman}` : '';
+        // Agregar un indicador visual al texto si es sustain
+        let label = '';
+        if (assignment) {
+            label = assignment.chord.roman;
+            if (assignment.type === 'sustain') label += '〰️'; // Símbolo de sustain
+        }
+
         d3.select(`.sequencer-step-text[data-step-text="${stepIndex}"]`)
             .text(label);
+    }
+
+    turnOffActiveNotes() {
+        this.activeNotes.forEach(midi => {
+            this.bus.emit('noteOff', { midi });
+        });
+        this.activeNotes.clear();
     }
 
     startLoop() {
@@ -236,27 +264,50 @@ class CircularSequencer {
             clearInterval(this.loopInterval);
             this.loopInterval = null;
         }
+        
+        // NUEVO: Apagar cualquier nota que haya quedado sostenida
+        this.turnOffActiveNotes();
 
-        // Limpiar la iluminación del último paso activo y resetear a 0
+        // Limpiar la iluminación...
         d3.selectAll('.sequencer-step-circle').each((d, i, nodes) => {
             const node = d3.select(nodes[i]);
             const idx = parseInt(node.attr('data-step'));
-            const originalFill = this.stepAssignments.has(idx) ? 'rgba(79, 168, 255, 0.4)' : '#333';
+            const assignment = this.stepAssignments.get(idx);
+            
+            // Actualizar usando la nueva lógica de visuales
+            const originalFill = assignment 
+                ? (assignment.type === 'sustain' ? 'rgba(79, 168, 255, 0.9)' : 'rgba(79, 168, 255, 0.4)') 
+                : '#333';
+                
             node.attr('fill', originalFill);
         });
         
-        this.currentStep = 0; // Regresar al inicio
+        this.currentStep = 0; 
     }
 
     playStep(stepIndex) {
-        const chord = this.stepAssignments.get(stepIndex);
-        if (chord) {
-            const notes = this.getChordMidiNotes(chord);
+        const assignment = this.stepAssignments.get(stepIndex);
+
+        // Si hay un nuevo acorde asignado en este paso, apagamos las notas que venían sonando
+        if (assignment) {
+            this.turnOffActiveNotes();
+        }
+
+        if (assignment) {
+            const notes = this.getChordMidiNotes(assignment.chord);
+            
             notes.forEach(midi => {
                 this.bus.emit('noteOn', { midi, velocity: 85 });
-                setTimeout(() => {
-                    this.bus.emit('noteOff', { midi });
-                }, 150);
+                
+                if (assignment.type === 'staccato') {
+                    // Comportamiento original: se apaga rápido
+                    setTimeout(() => {
+                        this.bus.emit('noteOff', { midi });
+                    }, 150); 
+                } else {
+                    // Comportamiento Sustain: lo guardamos para apagarlo cuando llegue el siguiente acorde
+                    this.activeNotes.add(midi);
+                }
             });
         }
 
