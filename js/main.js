@@ -12,7 +12,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const progressionManager = new ProgressionManager(appBus);
     const interactiveTonnetz = new InteractiveTonnetz(appBus);
     const keyboard = new Keyboard(appBus, 'keyboard');
-    
     const circularSequencer = new CircularSequencer(appBus);  
 
     // Inicializamos UI con una progresión por defecto
@@ -30,8 +29,6 @@ document.addEventListener('DOMContentLoaded', () => {
     function updateContext(newKey, newMode) {
         appState.currentKey = newKey;
         appState.currentMode = newMode;
-        
-        //console.log(`Actualizando Contexto Global: ${newKey} (${newMode})`);
         
         // 1. Propagar al Círculo de Quintas
         const targetArray = newMode === 'aeolian' ? circle.minors : circle.majors;

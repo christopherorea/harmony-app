@@ -1,39 +1,53 @@
-TonnetzViz
-==========
+# Harmony Tool 🎵
 
-TonnetzViz is a web-based music visualizer that receives MIDI input and
-visualizes it in real time using the [Tonnetz][1]. It can
-also be controlled using the computer keyboard.
+A browser-based music theory experiment and MIDI controller interface designed to help musicians (especially guitarists) explore harmony, chords, and rhythmic sequencing using a visual and interactive approach.
 
-[**Try it now!**](https://cifkao.github.io/tonnetz-viz/)
+## 🌟 Overview
 
-![screenshot](images/screenshot-apollo.png)
+The Harmony Tool is an educational and creative environment where you can connect your MIDI controller to explore music theory in real-time. Instead of relying solely on traditional keyboard layouts, it provides visual representations of music theory to make learning and experimenting more intuitive.
 
-The Tonnetz is a lattice diagram representing tonal space. It can be used to
-visualize harmonic relationships in music. Each node in the diagram corresponds
-to one of the 12 tones and is connected to 6 adjacent nodes. The 'neighbours'
-of each tone are related to it either by a third (major or minor), or by a
-perfect fifth, depending on their relative position in the diagram.
+### Key Features
 
-Usage
------
-If your browser supports the Web MIDI API, you can use TonnetzViz with any
-MIDI-enabled instrument. Just connect it to your computer, go to the Controls
-tab in TonnetzViz, select the appropriate MIDI port and play. You can also
-connect TonnetzViz to a software sequencer using a virtual loopback MIDI port.
+- **MIDI Integration**: Full support for MIDI controllers to trigger sounds and interact with the interface.
+- **Visual Music Theory**:
+    - **Circle of Fifths**: Interactive visualization to change keys and explore harmonic relationships.
+    - **Interactive Tonnetz**: A grid-based representation of harmonic space.
+    - **Chord Detection**: Real-time analysis of notes played via MIDI to identify chords.
+- **Rhythm Circle (Circular Sequencer)**: 
+    - A visual step-sequencer arranged in a circle.
+    - **Chord Progression Integration**: The rhythm is driven by the active chord progression, ensuring that the sequence stays harmonically consistent and provides a solid bass foundation.
+- **Dynamic Sound Engine**: A polyphonic synthesizer capable of different waveform types (Sine, Square, Sawtooth, Triangle).
 
-No MIDI support in your browser? Don't have a MIDI keyboard handy? You can use
-your computer's keyboard to control the app.
+## 🚀 Getting Started
 
-TonnetzViz also has a very simple synthesizer built-in (using the
-[Web Audio API][3]). You can turn it on in the Sound tab.
+### Prerequisites
+- A modern web browser (Chrome, Edge, etc.) with Web MIDI API support.
+- A MIDI controller (optional, but recommended).
 
-Links
------
-* [Live version](https://cifkao.github.io/tonnetz-viz/)
-* [Videos](https://www.youtube.com/playlist?list=PLPdw6Kin7U86ccF4atsm7E9HkWPwFGKvj) on YouTube
-* [GitHub repository](https://github.com/cifkao/tonnetz-viz)
+### How to Run
+1. Clone the repository.
+2. Open `index.html` in your browser.
+3. Connect your MIDI controller.
+4. Click the **AUDIO: ON** button to enable the sound engine (required by browser security policies).
 
-[1]: https://en.wikipedia.org/wiki/Tonnetz "Wikipedia article about the Tonnetz"
-[2]: https://webaudio.github.io/web-midi-api/ "Web MIDI API"
-[3]: https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API "Web Audio API"
+## 🛠️ Technical Architecture
+
+The project follows an event-driven architecture using a central **EventBus (`appBus`)** to decouple components:
+
+- **`MidiManager`**: Handles raw MIDI input and emits `noteOn`/`noteOff` events.
+- **`MusicTheory`**: Analyzes active notes to detect chords and harmonic modes.
+- **`SoundEngine`**: Manages audio synthesis using `Tone.js`.
+- **`CircularSequencer`**: Manages the rhythmic loop and maps it to the current progression.
+- **`CircleOfFifths` / `ProgressionManager`**: Handle the harmonic context and global key/mode state.
+
+## 🚧 Roadmap & To-Do
+
+### Immediate Improvements
+- [ ] **Sound Palette Expansion**: Implement different sound types (Synth, Noise, etc.) beyond basic oscillators.
+- [ ] **Component Connectivity**: Fix integration issues between some UI components to ensure a seamless flow of data via the EventBus.
+- [ ] **Refine Rhythm Circle**: Enhance the interaction between the piano roll and the rhythmic sequence.
+
+### Future Ideas
+- [ ] Support for more complex chord extensions.
+- [ ] Export functionality for created progressions and rhythms.
+- [ ] More advanced synthesis options (ADSR envelopes, filters).
