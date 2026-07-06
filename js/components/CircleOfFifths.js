@@ -2,63 +2,110 @@ class CircleOfFifths {
     constructor(bus, containerId) {
         this.bus = bus;
         this.container = document.getElementById(containerId);
-        this.centerX = 200; this.centerY = 200; 
-        this.radiusMaj = 160; 
-        this.radiusMin = 110; 
-        this.radiusDim = 65;
+        this.centerX = 200; this.centerY = 200;
+        this.radius = { maj: 160, min: 110, dim: 65 };
 
-        this.majors = ['C', 'G', 'D', 'A', 'E', 'B', 'F#/Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F'];
-        this.minors = ['Am', 'Em', 'Bm', 'F#m', 'C#m', 'G#m', 'D#m', 'Bbm', 'Fm', 'Cm', 'Gm', 'Dm'];
-        this.dims =   ['Bdim', 'F#dim', 'C#dim', 'G#dim', 'D#dim', 'A#dim', 'E#dim', 'Cdim', 'Gdim', 'Ddim', 'Adim', 'Edim'];
-
-        this.render();
-        this.highlightKeyGroup(0, 'ionian'); // Empieza en C
+        // Agrupamos los arrays para evitar repetir variables
+        this.nodes = {
+            maj: ['C', 'G', 'D', 'A', 'E', 'B', 'F#/Gb', 'Db', 'Ab', 'Eb', 'Bb', 'F'],
+            min: ['Am', 'Em', 'Bm', 'F#m', 'C#m', 'G#m', 'D#m', 'Bbm', 'Fm', 'Cm', 'Gm', 'Dm'],
+            dim: ['Bdim', 'F#dim', 'C#dim', 'G#dim', 'D#dim', 'A#dim', 'E#dim', 'Cdim', 'Gdim', 'Ddim', 'Adim', 'Edim']
+        };
 
         this.activeModifiers = [];
+        this.playingNotes = new Set(); // El verdadero seguro de vida contra notas colgadas
+
+        this.setupListeners();
+        this.render();
+        this.highlightKeyGroup(0, 'ionian'); // Empieza en C
+    }
+
+    // --- 1. Utilidades Matemáticas y de Parseo ---
+
+    mod(n, m) {
+        return ((n % m) + m) % m;
+    }
+
+    extractRoot(chordName) {
+        const match = chordName.match(/^[A-G][#b]?/);
+        return match ? match[0] : null;
+    }
+
+    // --- 2. Lógica Central de Resoluciones ---
+
+    getTargetIndex(index, type, chordName = '') {
+        // Detecta dominante ya sea por interfaz (modificadores) o por el nombre del acorde del motor
+        const isDomFromUI = this.activeModifiers.includes('7') && type === 'maj';
+        const isDomFromEngine = chordName.includes('7') && !chordName.includes('Maj7') && type === 'maj';
+        
+        if (!isDomFromUI && !isDomFromEngine) return index; // No es dominante, se queda en su sitio
+
+        const isTritoneSub = chordName.includes('b5') || this.activeModifiers.includes('subV') || this.activeModifiers.includes('b5');
+
+        // Tritonal resuelve un semitono abajo (+5), Dominante normal una cuarta arriba (-1)
+        return isTritoneSub ? this.mod(index + 5, 12) : this.mod(index - 1, 12);
+    }
+
+    // --- 3. Gestión de Eventos Globales ---
+
+    setupListeners() {
         this.bus.on('modifiersUpdated', (mods) => {
             this.activeModifiers = mods;
         });
 
-        // Escuchar al motor de teoría
-        // Escuchar al motor de teoría
         this.bus.on('chordDetected', (chordData) => {
             const chordName = typeof chordData === 'object' ? chordData.name : chordData;
-            const isMinor = chordName.includes('Min');
-            
-            // Extraemos la nota real considerando posibles alteraciones (C, C#, Db)
-            const rootParts = chordName.split(' ')[0]; 
+            const cleanRoot = this.extractRoot(chordName);
+            if (!cleanRoot) return;
 
-            const targetArray = isMinor ? this.minors : this.majors;
-            
-            // Búsqueda estricta limpiando los sufijos para comparar peras con peras
-            const index = targetArray.findIndex(n => {
-                const cleanNodeName = isMinor ? n.replace('m', '') : n;
-                // Soporta casos exactos y casos con slash como F#/Gb
-                return cleanNodeName === rootParts || cleanNodeName.split('/').includes(rootParts);
+            const isMinor = chordName.includes('Min') || (chordName.includes('m') && !chordName.includes('dim'));
+            const isDim = chordName.toLowerCase().includes('dim');
+            const type = isMinor ? 'min' : (isDim ? 'dim' : 'maj');
+
+            // Búsqueda del índice real
+            const index = this.nodes[type].findIndex(n => {
+                const cleanNodeName = type === 'min' ? n.replace('m', '') : n;
+                return cleanNodeName === cleanRoot || cleanNodeName.split('/').includes(cleanRoot);
             });
-            
-            if (index !== -1) {
-                this.highlightKeyGroup(index, isMinor ? 'aeolian' : 'ionian');
+
+            if (index === -1) {
+                console.warn(`No se encontró el índice para la nota: ${cleanRoot}`);
+                return;
             }
+
+            const targetIndex = this.getTargetIndex(index, type, chordName);
+            this.highlightKeyGroup(targetIndex, type === 'min' ? 'aeolian' : 'ionian');
         });
 
-        this.bus.on('chordCleared', () => {
-            // Opcional: limpiar los highlights cuando se sueltan las teclas
-        });
+        this.bus.on('chordCleared', () => this.releaseAllNotes());
     }
+
+    releaseAllNotes() {
+        if (this.playingNotes.size === 0) return;
+        this.playingNotes.forEach(midi => {
+            this.bus.emit('noteOff', { midi });
+        });
+        this.playingNotes.clear();
+    }
+
+    // --- 4. Interfaz y DOM ---
 
     minimize() {
         if (!this.container) return;
-        this.container.style.transition = "transform 0.4s ease, opacity 0.4s ease";
-        this.container.style.transform = "scale(0.75)";
-        this.container.style.transformOrigin = "center center";
+        Object.assign(this.container.style, {
+            transition: "transform 0.4s ease, opacity 0.4s ease",
+            transform: "scale(0.75)",
+            transformOrigin: "center center"
+        });
     }
 
     restore() {
         if (!this.container) return;
-        this.container.style.transition = "transform 0.4s ease, opacity 0.4s ease";
-        this.container.style.transform = "scale(1)";
-        this.container.style.transformOrigin = "center center";
+        Object.assign(this.container.style, {
+            transition: "transform 0.4s ease, opacity 0.4s ease",
+            transform: "scale(1)",
+            transformOrigin: "center center"
+        });
     }
 
     render() {
@@ -68,9 +115,9 @@ class CircleOfFifths {
 
         for (let i = 0; i < 12; i++) {
             const angle = (i * Math.PI / 6) - (Math.PI / 2);
-            this.createNode(this.majors[i], angle, this.radiusMaj, 'maj', i);
-            this.createNode(this.minors[i], angle, this.radiusMin, 'min', i);
-            this.createNode(this.dims[i], angle, this.radiusDim, 'dim', i);
+            this.createNode(this.nodes.maj[i], angle, this.radius.maj, 'maj', i);
+            this.createNode(this.nodes.min[i], angle, this.radius.min, 'min', i);
+            this.createNode(this.nodes.dim[i], angle, this.radius.dim, 'dim', i);
         }
     }
 
@@ -82,91 +129,67 @@ class CircleOfFifths {
         const btn = document.createElement('div');
         btn.className = `circle-node ${type}`;
         btn.dataset.index = index;
-        btn.style.left = `${x - size/2}px`;
-        btn.style.top = `${y - size/2}px`;
-        btn.style.width = `${size}px`;
-        btn.style.height = `${size}px`;
+        
+        Object.assign(btn.style, {
+            left: `${x - size / 2}px`,
+            top: `${y - size / 2}px`,
+            width: `${size}px`,
+            height: `${size}px`
+        });
 
         btn.innerHTML = `<span class="chord-name">${label}</span><span class="roman-numeral"></span>`;
-        
-        let activeNotes = [];
 
-        const releaseChord = () => {
-            if (activeNotes.length > 0) {
-                activeNotes.forEach(midi => {
-                    this.bus.emit('noteOff', { midi: midi });
-                });
-                // Vaciamos el array para garantizar que no haya huérfanos
-                activeNotes = [];
-            }
-        };
-
-        const playChord = () => {
-            this.highlightKeyGroup(index, type === 'min' ? 'aeolian' : 'ionian');
-            this.bus.emit('keyChanged', { note: label, type: type, index: index });
-
-            // 1. Forzamos un release de seguridad antes de asignar nuevas notas
-            releaseChord();
-
-            // 2. Asignamos y disparamos las nuevas notas
-            activeNotes = this.getChordMidiNotes(label, type);
-            activeNotes.forEach(midi => {
-                this.bus.emit('noteOn', { midi: midi, velocity: 90 });
+        const playAction = (e) => {
+            if(e) e.preventDefault(); // Previene comportamientos raros en móviles
+            
+            const targetIndex = this.getTargetIndex(index, type);
+            this.highlightKeyGroup(targetIndex, type === 'min' ? 'aeolian' : 'ionian');
+            
+            this.bus.emit('keyChanged', { note: label, type, index });
+            
+            this.releaseAllNotes(); // Limpieza global antes de disparar nuevas notas
+            
+            const midis = this.getChordMidiNotes(label, type);
+            midis.forEach(midi => {
+                this.playingNotes.add(midi);
+                this.bus.emit('noteOn', { midi, velocity: 90 });
             });
         };
 
-        // Eventos de ratón
-        btn.addEventListener('mousedown', (e) => {
-            playChord();
-        });
+        const releaseAction = (e) => {
+            if(e) e.preventDefault();
+            this.releaseAllNotes();
+        };
 
-        btn.addEventListener('mouseup', releaseChord);
-        btn.addEventListener('mouseleave', releaseChord);
-
-        // Soporte para dispositivos táctiles
-        btn.addEventListener('touchstart', (e) => {
-            e.preventDefault();
-            playChord();
-        });
-
-        btn.addEventListener('touchend', (e) => {
-            e.preventDefault();
-            releaseChord();
-        });
+        // Eventos unificados
+        btn.addEventListener('mousedown', playAction);
+        btn.addEventListener('mouseup', releaseAction);
+        btn.addEventListener('mouseleave', releaseAction);
+        btn.addEventListener('touchstart', playAction, { passive: false });
+        btn.addEventListener('touchend', releaseAction, { passive: false });
 
         this.container.appendChild(btn);
     }
 
-    getChordMidiNotes(label, type) {
-        // 1. Extraer nombre de nota raíz
-        let rootName = label;
-        if (type === 'min' && label.endsWith('m')) {
-            rootName = label.slice(0, -1);
-        } else if (type === 'dim' && label.endsWith('dim')) {
-            rootName = label.slice(0, -3);
-        }
-        
-        // Dividir nombres dobles como F#/Gb
-        if (rootName.includes('/')) {
-            rootName = rootName.split('/')[0];
-        }
+    // --- 5. Lógica Musical de Visualización y MIDI ---
 
-        // Mapear nombre de nota a pitch class
+    getChordMidiNotes(label, type) {
+        let rootName = label.split('/')[0];
+        if (type === 'min' && rootName.endsWith('m')) rootName = rootName.slice(0, -1);
+        if (type === 'dim' && rootName.endsWith('dim')) rootName = rootName.slice(0, -3);
+
         const noteMap = {
-            'C': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3, 'E': 4, 'E#': 5, 'F': 5, 'F#': 6, 'Gb': 6, 'G': 7, 'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11
+            'C': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3, 'E': 4, 'E#': 5, 
+            'F': 5, 'F#': 6, 'Gb': 6, 'G': 7, 'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11
         };
 
-        const rootPitch = noteMap[rootName] !== undefined ? noteMap[rootName] : 0;
-        
-        // Colocar la tónica en una octava cómoda (ej. octava 3, MIDI 48-59)
+        const rootPitch = noteMap[rootName] ?? 0;
         const baseMidi = 48 + rootPitch;
 
-        // 2. Definir intervalos de tríada básica
-        let intervals = [];
         let isSus4 = this.activeModifiers.includes('sus4');
         let isSus2 = this.activeModifiers.includes('sus2');
-        let isAug = this.activeModifiers.includes('aug');
-        let isDim = this.activeModifiers.includes('dim') || type === 'dim';
+        let isAug = this.activeModifiers.includes('aug') || this.activeModifiers.includes('#5');
+        let isDim = this.activeModifiers.includes('dim') || this.activeModifiers.includes('b5') || type === 'dim';
 
         let third = (type === 'min' || type === 'dim') ? 3 : 4;
         if (isSus4) third = 5;
@@ -176,79 +199,22 @@ class CircleOfFifths {
         if (isAug) fifth = 8;
         if (isDim) fifth = 6;
 
-        intervals.push(0);
-        intervals.push(third);
-        intervals.push(fifth);
+        let intervals = [0, third, fifth];
 
-        // Aplicar extensiones/modificadores adicionales si están activos
+        // Mapeo directo de modificadores a intervalos
+        const modMap = {
+            '6': [9], '7': [10], 'maj7': [11], '9': [14], 'add9': [14],
+            'maj9': [11, 14], 'b9': [13], '#9': [10, 15], '7#9': [10, 15],
+            '11': [17], 'add11': [17], 'maj11': [11, 17], '#11': [18],
+            '13': [21], 'add13': [21], 'maj13': [11, 21], 'b13': [20],
+            'dim7': [9], 'halfDim': [10], '-12': [-12], '-24': [-24]
+        };
+
         this.activeModifiers.forEach(mod => {
-            switch (mod) {
-                case '6':
-                    intervals.push(9);
-                    break;
-                case '7':
-                    intervals.push(10);
-                    break;
-                case 'maj7':
-                    intervals.push(11);
-                    break;
-                case '9':
-                case 'add9':
-                    intervals.push(14);
-                    break;
-                case 'maj9':
-                    intervals.push(11);
-                    intervals.push(14);
-                    break;
-                case 'b9':
-                    intervals.push(13);
-                    break;
-                case '#9':
-                case '7#9':
-                    intervals.push(10);
-                    intervals.push(15);
-                    break;
-                case '11':
-                case 'add11':
-                    intervals.push(17);
-                    break;
-                case 'maj11':
-                    intervals.push(11);
-                    intervals.push(17);
-                    break;
-                case '#11':
-                    intervals.push(18);
-                    break;
-                case '13':
-                case 'add13':
-                    intervals.push(21);
-                    break;
-                case 'maj13':
-                    intervals.push(11);
-                    intervals.push(21);
-                    break;
-                case 'b13':
-                    intervals.push(20);
-                    break;
-                case 'dim7':
-                    intervals.push(9);
-                    break;
-                case 'halfDim':
-                    intervals.push(10);
-                    break;
-                case '-12':
-                    intervals.push(-12);
-                    break;
-                case '-24':
-                    intervals.push(-24);
-                    break;
-            }
+            if (modMap[mod]) intervals.push(...modMap[mod]);
         });
 
-        // Eliminar duplicados y ordenar
         const uniqueIntervals = Array.from(new Set(intervals)).sort((a, b) => a - b);
-
-        // Devolver notas MIDI completas
         return uniqueIntervals.map(interval => baseMidi + interval);
     }
 
@@ -258,32 +224,22 @@ class CircleOfFifths {
             n.querySelector('.roman-numeral').textContent = '';
         });
 
-        const mod = (n, m) => ((n % m) + m) % m;
-        
-        // El grupo diatónico depende de si la tónica es mayor (ionian) o menor (aeolian)
         let activeIndices = [];
         let mapping = { maj: {}, min: {}, dim: {} };
 
         if (mode === 'aeolian') {
-            // Relativos menores: el tónico principal es menor (ej. Am es i)
-            // Am (i) -> C (III), Dm (iv) -> F (VI), Em (v) -> G (VII), Bdim (ii°)
-            // Para Am (index 0 de menores, que se alinea con C index 0 de mayores):
-            const majTonic = tonicIndex; 
-            activeIndices = [majTonic, mod(majTonic - 1, 12), mod(majTonic + 1, 12)];
-
+            const majTonic = tonicIndex;
+            activeIndices = [majTonic, this.mod(majTonic - 1, 12), this.mod(majTonic + 1, 12)];
             mapping = {
-                maj: { [majTonic]: 'III', [mod(majTonic - 1, 12)]: 'VI', [mod(majTonic + 1, 12)]: 'VII' },
-                min: { [majTonic]: 'i', [mod(majTonic - 1, 12)]: 'iv', [mod(majTonic + 1, 12)]: 'v' },
+                maj: { [majTonic]: 'III', [this.mod(majTonic - 1, 12)]: 'VI', [this.mod(majTonic + 1, 12)]: 'VII' },
+                min: { [majTonic]: 'i', [this.mod(majTonic - 1, 12)]: 'iv', [this.mod(majTonic + 1, 12)]: 'v' },
                 dim: { [majTonic]: 'ii°' }
             };
         } else {
-            // Mayor (Ionian):
-            // C (I) -> F (IV), G (V), Am (vi), Dm (ii), Em (iii), Bdim (vii°)
-            activeIndices = [tonicIndex, mod(tonicIndex - 1, 12), mod(tonicIndex + 1, 12)];
-            
+            activeIndices = [tonicIndex, this.mod(tonicIndex - 1, 12), this.mod(tonicIndex + 1, 12)];
             mapping = {
-                maj: { [tonicIndex]: 'I', [mod(tonicIndex - 1, 12)]: 'IV', [mod(tonicIndex + 1, 12)]: 'V' },
-                min: { [tonicIndex]: 'vi', [mod(tonicIndex - 1, 12)]: 'ii', [mod(tonicIndex + 1, 12)]: 'iii' },
+                maj: { [tonicIndex]: 'I', [this.mod(tonicIndex - 1, 12)]: 'IV', [this.mod(tonicIndex + 1, 12)]: 'V' },
+                min: { [tonicIndex]: 'vi', [this.mod(tonicIndex - 1, 12)]: 'ii', [this.mod(tonicIndex + 1, 12)]: 'iii' },
                 dim: { [tonicIndex]: 'vii°' }
             };
         }
@@ -291,16 +247,14 @@ class CircleOfFifths {
         document.querySelectorAll('.circle-node').forEach(node => {
             const idx = parseInt(node.dataset.index);
             const type = node.classList.contains('maj') ? 'maj' : (node.classList.contains('min') ? 'min' : 'dim');
-            
+
             if (activeIndices.includes(idx)) {
-                // Versión corregida y simplificada:
-                if (type === 'dim' && idx !== tonicIndex) {
-                    // Mantener el acorde disminuido alineado a la cuña central principal
-                    if (idx !== activeIndices[0]) return;
-                }
-                
+                if (type === 'dim' && idx !== activeIndices[0]) return; // Centrar el disminuido
+
                 node.classList.add('active');
-                if (mapping[type][idx]) node.querySelector('.roman-numeral').textContent = mapping[type][idx];
+                if (mapping[type][idx]) {
+                    node.querySelector('.roman-numeral').textContent = mapping[type][idx];
+                }
             }
         });
     }
@@ -311,24 +265,28 @@ class CircleOfFifths {
             n.querySelector('.roman-numeral').textContent = '';
         });
 
+        // Este helper lo puedes dejar fuera de la clase como lo tenías, o integrarlo.
+        const getEnharmonics = (note) => {
+            const map = { 'C#': 'Db', 'Db': 'C#', 'D#': 'Eb', 'Eb': 'D#', 'F#': 'Gb', 'Gb': 'F#', 'G#': 'Ab', 'Ab': 'G#', 'A#': 'Bb', 'Bb': 'A#' };
+            return map[note] ? [note, map[note]] : [note];
+        };
+
         mappedChords.forEach(item => {
-            const isMinor = item.chord.includes('Min');
-            const isDim = item.chord.includes('Dim');
-            const isMajor = !isMinor && !isDim;
+            const isMinor = item.chord.includes('Min') || (item.chord.includes('m') && !item.chord.includes('dim'));
+            const isDim = item.chord.includes('Dim') || item.chord.toLowerCase().includes('dim');
+            
+            const rootNote = this.extractRoot(item.chord);
+            if (!rootNote) return;
+            
+            const possibleRoots = getEnharmonics(rootNote);
+            const type = isMinor ? 'min' : (isDim ? 'dim' : 'maj');
+            const targetArray = this.nodes[type];
 
-            const rootNote = item.chord.split(' ')[0]; // Extrae "C", "A", etc.
+            const idx = targetArray.findIndex(n => {
+                const clean = type === 'min' ? n.replace('m', '') : n;
+                return clean.split('/').some(v => possibleRoots.includes(v));
+            });
 
-            let targetArray = this.majors;
-            let type = 'maj';
-            if (isMinor) {
-                targetArray = this.minors;
-                type = 'min';
-            } else if (isDim) {
-                targetArray = this.dims;
-                type = 'dim';
-            }
-
-            const idx = targetArray.findIndex(n => n.split('/')[0] === rootNote || n === rootNote);
             if (idx !== -1) {
                 const node = this.container.querySelector(`.circle-node.${type}[data-index="${idx}"]`);
                 if (node) {
