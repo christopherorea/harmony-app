@@ -58,7 +58,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Escuchar cambios de la progresión para sincronizar el Círculo de Quintas
     appBus.on('progressionUpdated', (data) => {
-        //console.log("Sincronizando Progresión con Círculo de Quintas...");
+        // console.log("Sincronizando Progresión con Círculo de Quintas...");
+        
+        // PROTECCIÓN: Si el usuario está tocando el círculo, NO permitimos que la 
+        // progresión sobrescriba los grados que se acaban de resaltar.
+        if (circle.isInteracting) return;
+
         // Resaltar exactamente los acordes que componen la progresión activa en el círculo
         circle.highlightProgressionChords(data.mappedChords);
     });

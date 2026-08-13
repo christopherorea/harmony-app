@@ -398,13 +398,21 @@ body {
     transition: all 0.2s ease;
     box-shadow: 2px 2px 5px rgba(0,0,0,0.5);
 }
-.circle-node.active { background-color: #254099; color: #fff; border-color: #3a5cce; box-shadow: 0 0 15px rgba(37, 64, 153, 0.6); }
-.circle-node.active.maj .roman-numeral { color: #2ecc71; }
-.circle-node.active.min .roman-numeral { color: #ff9500; }
-.circle-node.active.dim .roman-numeral { color: #ff5252; }
+.circle-node.active { background-color: #254099; color: #fff; border-color: #3a5cce; box-shadow: 0 0 15px rgba(37, 64, 153, 0.6); z-index: 10; }
+.circle-node.active.maj .roman-numeral { color: #00ff00 !important; font-weight: bold !important; }
+.circle-node.active.min .roman-numeral { color: #ffaa00 !important; font-weight: bold !important; }
+.circle-node.active.dim .roman-numeral { color: #ff0000 !important; font-weight: bold !important; }
 .chord-name { font-size: 0.85rem; font-weight: bold; }
 .circle-node.dim { font-size: 0.75rem; }
-.roman-numeral { font-size: 0.75rem; margin-top: 2px; height: 12px; }
+.roman-numeral { 
+    font-size: 1rem !important; 
+    margin-top: 2px; 
+    height: auto !important; 
+    display: block !important; 
+    visibility: visible !important;
+    text-align: center;
+    z-index: 20;
+}
 
 /* Barra de Pestañas (Tabs) */
 .right-tabs {

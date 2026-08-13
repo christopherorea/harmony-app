@@ -54,7 +54,8 @@ class CircleOfFifths {
             this.activeModifiers = mods;
         });
 
-        // DESCOMENTADO y con protección de bandera
+        // DESACTIVADO TEMPORALMENTE para evitar que el análisis externo apague las notas
+        /* 
         this.bus.on('chordDetected', (chordData) => {
             // SI el usuario está interactuando con el círculo, 
             // ignoramos el análisis externo para evitar bucles de apagado
@@ -82,6 +83,7 @@ class CircleOfFifths {
             const targetIndex = this.getTargetIndex(index, type, chordName);
             this.highlightKeyGroup(targetIndex, type === 'min' ? 'aeolian' : 'ionian');
         });
+        */
 
         this.bus.on('chordCleared', () => this.releaseAllNotes());
     }
@@ -152,8 +154,8 @@ class CircleOfFifths {
             if (e) e.preventDefault();
             this.isInteracting = true; // BLOQUEO ACTIVADO: No aceptamos órdenes externas de apagado
 
-            const targetIndex = this.getTargetIndex(index, type);
-            this.highlightKeyGroup(targetIndex, type === 'min' ? 'aeolian' : 'ionian');
+            const mode = type === 'min' ? 'aeolian' : 'ionian';
+            this.highlightKeyGroup(index, mode);
             this.bus.emit('keyChanged', { note: label, type, index });
 
             const midis = this.getChordMidiNotes(label, type);
@@ -167,14 +169,14 @@ class CircleOfFifths {
 
         const releaseAction = (e) => {
             if (e) e.preventDefault();
-            this.releaseAllNotes();
+            // Eliminamos COMPLETAMENTE cualquier llamada a releaseAllNotes aquí
             this.isInteracting = false; // BLOQUEO DESACTIVADO
         };
 
         // Eventos unificados
         btn.addEventListener('mousedown', playAction);
         btn.addEventListener('mouseup', releaseAction);
-        btn.addEventListener('mouseleave', releaseAction);
+        // Eliminamos mouseleave para evitar apagados accidentales al mover el ratón
         btn.addEventListener('touchstart', playAction, { passive: false });
         btn.addEventListener('touchend', releaseAction, { passive: false });
 
@@ -229,6 +231,7 @@ class CircleOfFifths {
     }
 
     highlightKeyGroup(tonicIndex, mode = 'ionian') {
+        console.log(`Highlighting key group: ${tonicIndex}, mode: ${mode}`);
         document.querySelectorAll('.circle-node').forEach(n => {
             n.classList.remove('active');
             n.querySelector('.roman-numeral').textContent = '';
@@ -238,19 +241,20 @@ class CircleOfFifths {
         let mapping = { maj: {}, min: {}, dim: {} };
 
         if (mode === 'aeolian') {
-            const majTonic = tonicIndex;
-            activeIndices = [majTonic, this.mod(majTonic - 1, 12), this.mod(majTonic + 1, 12)];
+            // Escala menor: tónica es el indice proporcionado
+            activeIndices = [tonicIndex, this.mod(tonicIndex - 1, 12), this.mod(tonicIndex + 1, 12)];
             mapping = {
-                maj: { [majTonic]: 'III', [this.mod(majTonic - 1, 12)]: 'VI', [this.mod(majTonic + 1, 12)]: 'VII' },
-                min: { [majTonic]: 'i', [this.mod(majTonic - 1, 12)]: 'iv', [this.mod(majTonic + 1, 12)]: 'v' },
-                dim: { [majTonic]: 'ii°' }
+                maj: { [this.mod(tonicIndex + 1, 12)]: 'III', [this.mod(tonicIndex - 1, 12)]: 'VI', [tonicIndex]: 'VII' },
+                min: { [tonicIndex]: 'i', [this.mod(tonicIndex - 1, 12)]: 'iv', [this.mod(tonicIndex + 1, 12)]: 'v' },
+                dim: { [this.mod(tonicIndex + 1, 12)]: 'ii°' }
             };
         } else {
+            // Escala mayor: tónica es el indice proporcionado
             activeIndices = [tonicIndex, this.mod(tonicIndex - 1, 12), this.mod(tonicIndex + 1, 12)];
             mapping = {
                 maj: { [tonicIndex]: 'I', [this.mod(tonicIndex - 1, 12)]: 'IV', [this.mod(tonicIndex + 1, 12)]: 'V' },
-                min: { [tonicIndex]: 'vi', [this.mod(tonicIndex - 1, 12)]: 'ii', [this.mod(tonicIndex + 1, 12)]: 'iii' },
-                dim: { [tonicIndex]: 'vii°' }
+                min: { [this.mod(tonicIndex + 1, 12)]: 'vi', [this.mod(tonicIndex - 1, 12)]: 'ii', [tonicIndex]: 'iii' },
+                dim: { [this.mod(tonicIndex + 1, 12)]: 'vii°' }
             };
         }
 
@@ -259,8 +263,6 @@ class CircleOfFifths {
             const type = node.classList.contains('maj') ? 'maj' : (node.classList.contains('min') ? 'min' : 'dim');
 
             if (activeIndices.includes(idx)) {
-                if (type === 'dim' && idx !== activeIndices[0]) return; // Centrar el disminuido
-
                 node.classList.add('active');
                 if (mapping[type][idx]) {
                     node.querySelector('.roman-numeral').textContent = mapping[type][idx];
