@@ -51,3 +51,6 @@ The project follows an event-driven architecture using a central **EventBus (`ap
 - [ ] Support for more complex chord extensions.
 - [ ] Export functionality for created progressions and rhythms.
 - [ ] More advanced synthesis options (ADSR envelopes, filters).
+
+
+Credits and inspiration from: https://www.youtube.com/watch?v=Jx0uqsv7ZbQ&t=2696s
