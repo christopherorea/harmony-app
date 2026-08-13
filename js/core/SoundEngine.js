@@ -3,6 +3,14 @@ class SoundEngine {
         this.bus = bus;
         // Creamos un sintetizador polifónico básico y lo conectamos a los altavoces
         this.synth = new Tone.PolySynth(Tone.Synth).toDestination();
+        this.synth.set({
+            envelope: {
+                attack: 0.02, // 20ms de ataque para evitar el "pop" y dar espacio al audio
+                decay: 0.1,
+                sustain: 0.3,
+                release: 0.8
+            }
+        });
         this.audioStarted = false;
         this.muted = false; // Estado de silencio de Tone.Destination
 
@@ -97,30 +105,33 @@ class SoundEngine {
 
         // Escuchar cuando se presiona una nota
         this.bus.on('noteOn', async (data) => {
-            // Los navegadores exigen que el usuario interactúe antes de emitir sonido
             if (!this.audioStarted) {
                 await Tone.start();
                 this.audioStarted = true;
-                //console.log("Audio Context Iniciado");
             }
 
             const midi = data.midi;
             if (midi === undefined || midi === null) return;
 
-            // Si ya está sonando este mismo tono, lo liberamos primero para prevenir duplicación de osciladores (fuga de voces)
+            // 1. Evitar duplicados: Si la nota ya existe, la apagamos antes de encenderla de nuevo
             if (this.activeMidiNotes.has(midi)) {
                 const oldFreq = this.activeMidiNotes.get(midi);
                 try {
                     this.synth.triggerRelease(oldFreq);
                 } catch (e) { }
-                this.activeMidiNotes.delete(midi);
             }
 
-            // Convertir número MIDI (ej. 60) a Frecuencia (ej. 261.63 Hz para Do)
+            // 2. Conversión correcta a nota/frecuencia
             const freq = Tone.Frequency(midi, "midi").toNote();
-            // Disparar la nota
-            this.synth.triggerAttack(freq);
-            this.activeMidiNotes.set(midi, freq);
+
+            try {
+                // Disparar el ataque
+                this.synth.triggerAttack(freq);
+                // Registrar la nota inmediatamente después del disparo
+                this.activeMidiNotes.set(midi, freq);
+            } catch (e) {
+                console.error("Error al disparar nota:", e);
+            }
         });
 
         // Escuchar cuando se suelta la nota
@@ -128,19 +139,16 @@ class SoundEngine {
             const midi = data.midi;
             if (midi === undefined || midi === null) return;
 
-            if (this.activeMidiNotes.has(midi)) {
-                const freq = this.activeMidiNotes.get(midi);
-                try {
-                    this.synth.triggerRelease(freq);
-                } catch (e) { }
-                this.activeMidiNotes.delete(midi);
-            } else {
-                // Fallback por si acaso
-                const freq = Tone.Frequency(midi, "midi").toNote();
-                try {
-                    this.synth.triggerRelease(freq);
-                } catch (e) { }
-            }
+            // ESTA ES LA PARTE CRÍTICA:
+            setTimeout(() => {
+                if (this.activeMidiNotes.has(midi)) {
+                    const freq = this.activeMidiNotes.get(midi);
+                    try {
+                        this.synth.triggerRelease(freq);
+                    } catch (e) { }
+                    this.activeMidiNotes.delete(midi);
+                }
+            }, 10); // 10ms de margen
         });
     }
 }

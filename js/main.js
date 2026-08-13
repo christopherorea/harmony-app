@@ -32,10 +32,17 @@ document.addEventListener('DOMContentLoaded', () => {
         appState.currentMode = newMode;
         
         // 1. Propagar al Círculo de Quintas
-        const targetArray = newMode === 'aeolian' ? circle.minors : circle.majors;
-        const rootIndex = targetArray.findIndex(n => n.startsWith(newKey));
-        if (rootIndex !== -1) {
-            circle.highlightKeyGroup(rootIndex, newMode);
+        const targetArray = newMode === 'aeolian' ? circle.nodes.min : circle.nodes.maj;
+        if (targetArray) {
+            const rootIndex = targetArray.findIndex(n => {
+                // Limpiamos la nota del array (ej. 'Am' -> 'A') para comparar con newKey
+                const cleanNode = n.replace('m', '').replace('dim', '');
+                return cleanNode.startsWith(newKey) || cleanNode.split('/').some(v => v.startsWith(newKey));
+            });
+
+            if (rootIndex !== -1) {
+                circle.highlightKeyGroup(rootIndex, newMode);
+            }
         }
 
         // 2. Propagar y transponer el ProgressionManager diatónicamente

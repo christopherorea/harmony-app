@@ -4,6 +4,7 @@ class CircleOfFifths {
         this.container = document.getElementById(containerId);
         this.centerX = 200; this.centerY = 200;
         this.radius = { maj: 160, min: 110, dim: 65 };
+        this.isInteracting = false;
 
         // Agrupamos los arrays para evitar repetir variables
         this.nodes = {
@@ -37,7 +38,7 @@ class CircleOfFifths {
         // Detecta dominante ya sea por interfaz (modificadores) o por el nombre del acorde del motor
         const isDomFromUI = this.activeModifiers.includes('7') && type === 'maj';
         const isDomFromEngine = chordName.includes('7') && !chordName.includes('Maj7') && type === 'maj';
-        
+
         if (!isDomFromUI && !isDomFromEngine) return index; // No es dominante, se queda en su sitio
 
         const isTritoneSub = chordName.includes('b5') || this.activeModifiers.includes('subV') || this.activeModifiers.includes('b5');
@@ -53,7 +54,12 @@ class CircleOfFifths {
             this.activeModifiers = mods;
         });
 
+        // DESCOMENTADO y con protección de bandera
         this.bus.on('chordDetected', (chordData) => {
+            // SI el usuario está interactuando con el círculo, 
+            // ignoramos el análisis externo para evitar bucles de apagado
+            if (this.isInteracting) return;
+
             const chordName = typeof chordData === 'object' ? chordData.name : chordData;
             const cleanRoot = this.extractRoot(chordName);
             if (!cleanRoot) return;
@@ -82,10 +88,13 @@ class CircleOfFifths {
 
     releaseAllNotes() {
         if (this.playingNotes.size === 0) return;
-        this.playingNotes.forEach(midi => {
+
+        const notesToRelease = Array.from(this.playingNotes);
+        this.playingNotes.clear(); // Limpiamos el Set antes de emitir para romper bucles
+
+        notesToRelease.forEach(midi => {
             this.bus.emit('noteOff', { midi });
         });
-        this.playingNotes.clear();
     }
 
     // --- 4. Interfaz y DOM ---
@@ -129,7 +138,7 @@ class CircleOfFifths {
         const btn = document.createElement('div');
         btn.className = `circle-node ${type}`;
         btn.dataset.index = index;
-        
+
         Object.assign(btn.style, {
             left: `${x - size / 2}px`,
             top: `${y - size / 2}px`,
@@ -140,16 +149,16 @@ class CircleOfFifths {
         btn.innerHTML = `<span class="chord-name">${label}</span><span class="roman-numeral"></span>`;
 
         const playAction = (e) => {
-            if(e) e.preventDefault(); // Previene comportamientos raros en móviles
-            
+            if (e) e.preventDefault();
+            this.isInteracting = true; // BLOQUEO ACTIVADO: No aceptamos órdenes externas de apagado
+
             const targetIndex = this.getTargetIndex(index, type);
             this.highlightKeyGroup(targetIndex, type === 'min' ? 'aeolian' : 'ionian');
-            
             this.bus.emit('keyChanged', { note: label, type, index });
-            
-            this.releaseAllNotes(); // Limpieza global antes de disparar nuevas notas
-            
+
             const midis = this.getChordMidiNotes(label, type);
+            this.releaseAllNotes();
+
             midis.forEach(midi => {
                 this.playingNotes.add(midi);
                 this.bus.emit('noteOn', { midi, velocity: 90 });
@@ -157,8 +166,9 @@ class CircleOfFifths {
         };
 
         const releaseAction = (e) => {
-            if(e) e.preventDefault();
+            if (e) e.preventDefault();
             this.releaseAllNotes();
+            this.isInteracting = false; // BLOQUEO DESACTIVADO
         };
 
         // Eventos unificados
@@ -179,7 +189,7 @@ class CircleOfFifths {
         if (type === 'dim' && rootName.endsWith('dim')) rootName = rootName.slice(0, -3);
 
         const noteMap = {
-            'C': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3, 'E': 4, 'E#': 5, 
+            'C': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3, 'E': 4, 'E#': 5,
             'F': 5, 'F#': 6, 'Gb': 6, 'G': 7, 'G#': 8, 'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11
         };
 
@@ -274,10 +284,10 @@ class CircleOfFifths {
         mappedChords.forEach(item => {
             const isMinor = item.chord.includes('Min') || (item.chord.includes('m') && !item.chord.includes('dim'));
             const isDim = item.chord.includes('Dim') || item.chord.toLowerCase().includes('dim');
-            
+
             const rootNote = this.extractRoot(item.chord);
             if (!rootNote) return;
-            
+
             const possibleRoots = getEnharmonics(rootNote);
             const type = isMinor ? 'min' : (isDim ? 'dim' : 'maj');
             const targetArray = this.nodes[type];
