@@ -2,20 +2,26 @@ document.addEventListener('DOMContentLoaded', () => {
     //console.log("Iniciando Harmony Tool...");
 
     // 1. Motores Core
+    const transportEngine = new TransportEngine(appBus);
     const midiManager = new MidiManager(appBus);
     const soundEngine = new SoundEngine(appBus); 
     const musicTheory = new MusicTheory(appBus); // ¡Agregamos el cerebro aquí!
     const strudelCoder = new StrudelLiveCoder(appBus);
     const drumMachine = new DrumMachine(appBus);
+    const referencePlayer = new ReferencePlayer();
 
     // 2. Instanciación de la Interfaz
     const circle = new CircleOfFifths(appBus, 'circle-container');
     const modifierEditor = new ModifierEditor(appBus);
     const progressionManager = new ProgressionManager(appBus);
+    const melodyLooper = new MelodyLooper(appBus, progressionManager);
     const interactiveTonnetz = new InteractiveTonnetz(appBus);
     const keyboard = new Keyboard(appBus, 'keyboard');
-    const sessionExporter = new SessionExporter(appBus, progressionManager, soundEngine, drumMachine);
+    const sessionExporter = new SessionExporter(appBus, progressionManager, soundEngine, drumMachine, melodyLooper, transportEngine);
     strudelCoder.setEnvironmentSources({ progressionManager, soundEngine, drumMachine });
+
+    appBus.on('requestTransportStart', ({ source } = {}) => transportEngine.start(source));
+    appBus.on('requestTransportStop', () => transportEngine.stop());
 
     const STORAGE_KEY = 'harmony_tool_state_v1';
     const MAX_UNDO = 10;
@@ -39,6 +45,8 @@ document.addEventListener('DOMContentLoaded', () => {
             key: appState.currentKey,
             mode: appState.currentMode,
             bpm: parseInt(document.getElementById('loop-bpm')?.value || '90', 10),
+            articulation: progressionManager.articulation || 'strum',
+            transport: transportEngine.getState(),
             presetKey: progressionManager.currentPresetKey,
             progName: document.getElementById('prog-name')?.textContent || '',
             numerals: [...(progressionManager.currentNumerals || [])],
@@ -50,7 +58,8 @@ document.addEventListener('DOMContentLoaded', () => {
             modifiers: Array.from(modifierEditor.activeModifiers || []),
             multiSelect: !!modifierEditor.isMultiSelect,
             synth: soundEngine.getState(),
-            drums: drumMachine.getState()
+            drums: drumMachine.getState(),
+            melody: melodyLooper.getState()
         };
     }
 
@@ -143,6 +152,8 @@ document.addEventListener('DOMContentLoaded', () => {
     appBus.on('octaveChanged', () => savePersistentState());
     appBus.on('modifiersUpdated', () => savePersistentState());
     appBus.on('drumsUpdated', () => savePersistentState());
+    appBus.on('melodyUpdated', () => savePersistentState());
+    appBus.on('transportConfigChanged', () => savePersistentState());
     document.getElementById('loop-bpm')?.addEventListener('input', savePersistentState);
     document.getElementById('select-kbd-mode')?.addEventListener('change', savePersistentState);
     document.getElementById('session-goal')?.addEventListener('input', savePersistentState);
@@ -201,6 +212,17 @@ document.addEventListener('DOMContentLoaded', () => {
         if (saved.drums) {
             drumMachine.setState(saved.drums);
         }
+        if (saved.transport) {
+            transportEngine.setState(saved.transport);
+        }
+        if (saved.articulation) {
+            progressionManager.articulation = saved.articulation;
+            const artSel = document.getElementById('select-articulation');
+            if (artSel) artSel.value = saved.articulation;
+        }
+        if (saved.melody) {
+            melodyLooper.setState(saved.melody);
+        }
 
         if (saved.multiSelect) {
             modifierEditor.isMultiSelect = true;
@@ -226,6 +248,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeSec) {
                 progressionManager.slotModifiers = (activeSec.slotModifiers || []).map(m => [...(m || [])]);
                 progressionManager.slotInversions = [...(activeSec.slotInversions || [])];
+                progressionManager.slotBeats = [...(activeSec.slotBeats || [])];
             }
         }
         if (typeof saved.voiceLeadingEnabled === 'boolean') {
@@ -253,11 +276,7 @@ document.addEventListener('DOMContentLoaded', () => {
         isRestoringState = true;
 
         if (snap.bpm) {
-            const bpmInput = document.getElementById('loop-bpm');
-            const bpmVal = document.getElementById('bpm-val');
-            if (bpmInput) bpmInput.value = snap.bpm;
-            if (bpmVal) bpmVal.textContent = snap.bpm;
-            if (progressionManager.isPlaying) progressionManager.restartLoopInterval();
+            transportEngine.setBpm(snap.bpm);
         }
         if (typeof snap.goal === 'string') {
             const goalEl = document.getElementById('session-goal');
@@ -290,6 +309,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (snap.drums) {
             drumMachine.setState(snap.drums);
         }
+        if (snap.transport) transportEngine.setState(snap.transport);
+        if (snap.articulation) {
+            progressionManager.articulation = snap.articulation;
+            const artSel = document.getElementById('select-articulation');
+            if (artSel) artSel.value = snap.articulation;
+        }
+        if (snap.melody) melodyLooper.setState(snap.melody);
         modifierEditor.isMultiSelect = !!snap.multiSelect;
         modifierEditor.btnMultiSelect?.classList.toggle('active', !!snap.multiSelect);
         modifierEditor.setModifiersSilently(snap.modifiers || []);
@@ -303,6 +329,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeSec) {
                 progressionManager.slotModifiers = (activeSec.slotModifiers || []).map(m => [...(m || [])]);
                 progressionManager.slotInversions = [...(activeSec.slotInversions || [])];
+                progressionManager.slotBeats = [...(activeSec.slotBeats || [])];
             }
         }
         progressionManager.voiceLeadingEnabled = !!snap.voiceLeadingEnabled;
@@ -460,13 +487,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     appBus.on('sessionLoaded', (data) => {
         if (data.bpm) {
-            const bpmInput = document.getElementById('loop-bpm');
-            const bpmVal = document.getElementById('bpm-val');
-            if (bpmInput) bpmInput.value = data.bpm;
-            if (bpmVal) bpmVal.textContent = data.bpm;
-            if (progressionManager.isPlaying) {
-                progressionManager.restartLoopInterval();
-            }
+            transportEngine.setBpm(data.bpm);
         }
         if (data.key && data.mode) {
             updateContext(data.key, data.mode);
@@ -479,6 +500,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (activeSec) {
                 progressionManager.slotModifiers = (activeSec.slotModifiers || []).map(m => [...(m || [])]);
                 progressionManager.slotInversions = [...(activeSec.slotInversions || [])];
+                progressionManager.slotBeats = [...(activeSec.slotBeats || [])];
             }
         }
         if (typeof data.voiceLeadingEnabled === 'boolean') {
@@ -500,6 +522,13 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.drums) {
             drumMachine.setState(data.drums);
         }
+        if (data.transport) transportEngine.setState(data.transport);
+        if (data.articulation) {
+            progressionManager.articulation = data.articulation;
+            const artSel = document.getElementById('select-articulation');
+            if (artSel) artSel.value = data.articulation;
+        }
+        if (data.melody) melodyLooper.setState(data.melody);
         if (typeof data.goal === 'string') {
             const goalEl = document.getElementById('session-goal');
             if (goalEl) goalEl.value = data.goal;

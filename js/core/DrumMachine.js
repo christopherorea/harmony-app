@@ -114,6 +114,24 @@ class DrumMachine {
 
         this.bus.on('panic', () => this.stop());
 
+        this.bus.on('transportTick', ({ step16, time }) => {
+            if (!this.isPlaying || this.muted) return;
+            this.tickAt(step16 % this.steps, time);
+        });
+
+        this.bus.on('transportStateChanged', ({ isPlaying }) => {
+            if (!isPlaying && this.isPlaying) {
+                this.isPlaying = false;
+                this.currentStep = 0;
+                this.chordCursor = 0;
+                this.releaseChordNotes();
+                Tone.Draw.schedule(() => {
+                    this.updateToggleBtn();
+                    this.highlightPlayhead(-1);
+                }, Tone.now());
+            }
+        });
+
         this.bus.on('progressionUpdated', (data) => {
             this.currentProgression = data?.mappedChords || [];
             this.renderChordBrush();
@@ -481,17 +499,37 @@ class DrumMachine {
 
     async start() {
         if (this.muted || this.isPlaying) return;
-        if (!this.audioReady) {
-            await Tone.start();
-            this.audioReady = true;
-        }
-        this.bpm = parseInt(document.getElementById('loop-bpm')?.value || '90', 10);
         this.isPlaying = true;
         this.currentStep = 0;
         this.chordCursor = 0;
         this.updateToggleBtn();
-        this.tick();
-        this.restartInterval();
+        this.bus.emit('requestTransportStart', { source: 'drums' });
+    }
+
+    restartInterval() {
+        // Sincronizado al reloj maestro Tone.Transport
+    }
+
+    stop() {
+        const wasOwnSolo = this.isPlaying && !this.skipChordsInSync;
+        this.isPlaying = false;
+        this.currentStep = 0;
+        this.chordCursor = 0;
+        this.releaseChordNotes();
+        this.bus.emit('activeSlotTriggered', -1);
+        this.updateToggleBtn();
+        this.highlightPlayhead(-1);
+        if (wasOwnSolo) {
+            this.bus.emit('requestTransportStop');
+        }
+    }
+
+    updateToggleBtn() {
+        const btn = document.getElementById('btn-drum-toggle');
+        if (!btn) return;
+        btn.textContent = this.isPlaying ? '⏹️ Detener Ritmo' : '▶️ Reproducir Ritmo';
+        btn.classList.toggle('btn-danger', this.isPlaying);
+        btn.classList.toggle('btn-primary', !this.isPlaying);
     }
 
     releaseChordNotes() {
@@ -528,41 +566,8 @@ class DrumMachine {
         return notes;
     }
 
-    restartInterval() {
-        if (this.loopInterval) {
-            clearInterval(this.loopInterval);
-            this.loopInterval = null;
-        }
-        const sixteenthMs = (60 / this.bpm) * 1000 / 4;
-        this.loopInterval = setInterval(() => this.tick(), sixteenthMs);
-    }
-
-    stop() {
-        this.isPlaying = false;
-        if (this.loopInterval) {
-            clearInterval(this.loopInterval);
-            this.loopInterval = null;
-        }
-        this.currentStep = 0;
-        this.chordCursor = 0;
-        this.releaseChordNotes();
-        this.bus.emit('activeSlotTriggered', -1);
-        this.updateToggleBtn();
-        this.highlightPlayhead(-1);
-    }
-
-    updateToggleBtn() {
-        const btn = document.getElementById('btn-drum-toggle');
-        if (!btn) return;
-        btn.textContent = this.isPlaying ? '⏹️ Detener Ritmo' : '▶️ Reproducir Ritmo';
-        btn.classList.toggle('btn-danger', this.isPlaying);
-        btn.classList.toggle('btn-primary', !this.isPlaying);
-    }
-
-    tick() {
+    tickAt(step, now) {
         if (!this.isPlaying || this.muted) return;
-        const step = this.currentStep;
-        const now = Tone.now();
 
         if (!this.tracks[0].muted && this.tracks[0].steps[step]) this.kick.triggerAttackRelease('C1', '8n', now);
         if (!this.tracks[1].muted && this.tracks[1].steps[step]) this.snare.triggerAttackRelease('16n', now);
@@ -575,18 +580,17 @@ class DrumMachine {
             this.releaseChordNotes();
             const slotIdx = chordStep.slot % this.currentProgression.length;
             const chordObj = this.currentProgression[slotIdx];
-            this.bus.emit('activeSlotTriggered', slotIdx);
+            Tone.Draw.schedule(() => this.bus.emit('activeSlotTriggered', slotIdx), now);
             const notes = this.getChordMidiNotes(chordObj, prevNotes);
             this.activeChordNotes = notes;
-            notes.forEach(midi => this.bus.emit('noteOn', { midi, velocity: chordStep.type === 2 ? 78 : 85 }));
+            notes.forEach(midi => this.bus.emit('noteOn', { midi, velocity: chordStep.type === 2 ? 78 : 85, time: now }));
             if (chordStep.type === 2) {
                 const staccatoMs = Math.max(80, ((60 / this.bpm) * 1000) / 4 * 0.65);
                 this.staccatoTimer = setTimeout(() => this.releaseChordNotes(), staccatoMs);
             }
         }
 
-        this.highlightPlayhead(step);
-        this.currentStep = (step + 1) % this.steps;
+        Tone.Draw.schedule(() => this.highlightPlayhead(step), now);
     }
 
     highlightPlayhead(activeStep) {

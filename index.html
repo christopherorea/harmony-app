@@ -55,10 +55,19 @@
                     <input type="range" id="loop-bpm" min="40" max="200" value="90">
                     <span id="bpm-val" class="mono-val">90</span>
                     <button type="button" id="btn-tap-tempo" class="btn btn-xs" title="Marca el pulso haciendo clic repetido">TAP</button>
+                    <select id="select-timesig" class="ctrl-select ctrl-xs" title="Compás del reloj maestro">
+                        <option value="4/4">4/4</option>
+                        <option value="3/4">3/4</option>
+                        <option value="6/8">6/8</option>
+                    </select>
+                    <span class="field-label" title="Swing rítmico">Swing</span>
+                    <input type="range" id="transport-swing" min="0" max="60" value="0" style="width:52px">
+                    <span id="swing-val" class="mono-val">0%</span>
                 </div>
             </div>
 
             <div class="topbar-group">
+                <button id="btn-toggle-reference" class="btn" title="Abrir reproductor de canción/sample de referencia con Loop In/Out">🎵 Referencia</button>
                 <button id="btn-session-timer" class="btn timer-pill" title="Rutina de 35 min (clic: iniciar/pausar · doble clic: reiniciar)">⏱️ 35:00 · Prep</button>
                 <button id="btn-undo" class="btn" title="Deshacer último cambio (Ctrl+Z)" disabled>↶ Deshacer</button>
                 <button id="btn-toggle-audio" class="btn btn-primary" title="Activar o silenciar el motor de audio">AUDIO: ON</button>
@@ -69,6 +78,21 @@
                 <input type="file" id="import-session-file" accept=".json" hidden>
             </div>
         </header>
+
+        <!-- DECK PLEGABLE DE REFERENCIA / SAMPLE LOCAL -->
+        <div id="reference-deck" class="reference-deck hidden">
+            <input type="file" id="ref-file-input" accept="audio/*" hidden>
+            <button type="button" id="btn-ref-load" class="btn btn-xs">📂 Cargar MP3/Audio</button>
+            <span id="ref-file-name" class="ref-name">Sin archivo cargado</span>
+            <button type="button" id="btn-ref-play" class="btn btn-xs btn-primary">▶️</button>
+            <input type="range" id="ref-seek" min="0" max="100" step="0.2" value="0" class="ref-seek">
+            <span id="ref-time-label" class="mono-val" style="min-width:74px">0:00 / 0:00</span>
+            <button type="button" id="btn-ref-in" class="btn btn-xs" title="Marcar inicio del loop (In)">In</button>
+            <button type="button" id="btn-ref-out" class="btn btn-xs" title="Marcar fin del loop y ciclar (Out)">Out</button>
+            <button type="button" id="btn-ref-loop-clear" class="btn btn-xs" title="Quitar loop In/Out">↺</button>
+            <span class="field-label">Vol</span>
+            <input type="range" id="ref-volume" min="0" max="1" step="0.05" value="0.7" style="width:65px">
+        </div>
 
         <!-- 2. ESPACIO PRINCIPAL (Lienzo Central + Inspector Lateral) -->
         <main class="workspace-main">
@@ -89,6 +113,12 @@
                                 <button type="button" id="btn-copy-a-to-b" class="btn btn-xs" title="Duplicar Sección A en B">A→B</button>
                             </div>
                             <button id="btn-voice-leading" class="btn" title="Encadenar voces cercanas automáticamente entre acordes">🪄 Voice Leading</button>
+                            <select id="select-articulation" class="ctrl-select" title="Forma de tocar cada acorde">
+                                <option value="strum">🎸 Strum (Rasgueo)</option>
+                                <option value="pad">🎹 Pad Ligado</option>
+                                <option value="arp_up">✨ Arpegio ↑</option>
+                                <option value="arp_down">✨ Arpegio ↓</option>
+                            </select>
                             <button id="btn-toggle-loop" class="btn" title="Reproducir o detener el loop">▶️ REPRODUCIR LOOP</button>
                             <button id="btn-capture-chord" class="btn btn-capture" title="Toca un acorde en tu SMK25/teclado y agrégalo a la progresión">⏺ Capturar acorde</button>
                             <button id="btn-clear-progression" class="btn" title="Limpiar progresión">🧹 Limpiar</button>
@@ -148,6 +178,8 @@
                     <div class="control-pair">
                         <span>Onda</span>
                         <select id="select-synth-type" class="ctrl-select">
+                            <option value="rhodes">Rhodes FM (Cálido)</option>
+                            <option value="piano">Piano Acústico (Salamander)</option>
                             <option value="sine">Sine (Suave)</option>
                             <option value="triangle">Triangle (Cálida)</option>
                             <option value="fattriangle">Chorus Triangle (Pad Amplio)</option>
@@ -159,6 +191,14 @@
                             <option value="white">White Noise</option>
                             <option value="pink">Pink Noise</option>
                             <option value="brown">Brown Noise</option>
+                        </select>
+                    </div>
+                    <div class="control-pair">
+                        <span>Bajo</span>
+                        <select id="select-bass-mode" class="ctrl-select" title="Capa de bajo dedicada (MonoSynth)">
+                            <option value="sustain">Sustain (Sólido)</option>
+                            <option value="pulse">Pulso Corcheas (8n)</option>
+                            <option value="off">Apagado</option>
                         </select>
                     </div>
                     <div class="control-pair">
@@ -254,11 +294,17 @@
             </aside>
         </main>
 
-        <!-- 3. DOCK INFERIOR (Monitor de Acorde en Vivo + Piano de Ancho Completo) -->
+        <!-- 3. DOCK INFERIOR (Monitor de Acorde en Vivo + Looper Melodía + Piano de Ancho Completo) -->
         <footer class="keyboard-dock">
             <div class="dock-monitor">
                 <span class="field-label">ACORDE EN VIVO</span>
                 <div id="live-chord-readout" class="live-chord">—</div>
+                <div class="melody-looper-bar">
+                    <button type="button" id="btn-melody-rec" class="btn btn-xs" title="Grabar melodía encima desde SMK25 o teclado">⏺ Melodía</button>
+                    <button type="button" id="btn-melody-mute" class="btn btn-xs" title="Silenciar melodía">🔊</button>
+                    <button type="button" id="btn-melody-clear" class="btn btn-xs" title="Borrar melodía">🧹</button>
+                    <span id="melody-count" class="melody-count">0 notas</span>
+                </div>
                 <div class="octave-controls">
                     <button id="btn-oct-down" class="btn btn-xs" title="Bajar 1 octava">Oct -</button>
                     <span id="octave-label">C3–B5</span>
@@ -306,6 +352,7 @@
     <script src="https://d3js.org/d3.v7.min.js"></script>
     <script src="js/core/EventBus.js"></script>
     <script src="js/storage.js"></script>
+    <script src="js/core/TransportEngine.js"></script>
     <script src="js/core/MusicTheory.js"></script>
     <script src="js/core/MidiManager.js"></script>
     <script src="js/core/SoundEngine.js"></script>
@@ -316,6 +363,8 @@
     <script src="js/components/Keyboard.js"></script>
     <script src="js/core/StrudelLiveCoder.js"></script>
     <script src="js/core/DrumMachine.js"></script>
+    <script src="js/core/MelodyLooper.js"></script>
+    <script src="js/core/ReferencePlayer.js"></script>
     <script src="js/core/SessionExporter.js"></script>
     <script src="js/main.js"></script>
 </body>

@@ -3,19 +3,20 @@ class SoundEngine {
         this.bus = bus;
         this.audioStarted = false;
         this.muted = false;
-        this.synthType = 'sine';
+        this.synthType = 'rhodes';
+        this.bassMode = 'sustain'; // 'sustain' | 'pulse' | 'off'
         this.params = {
             attack: 0.02,
-            decay: 0.1,
-            sustain: 0.3,
-            release: 0.8,
-            filterCutoff: 4000,
+            decay: 0.25,
+            sustain: 0.45,
+            release: 1.1,
+            filterCutoff: 3600,
             filterQ: 1,
-            reverb: 0.2,
-            delay: 0.1
+            reverb: 0.28,
+            delay: 0.14
         };
 
-        // Cadena de audio: Synth -> Filtro -> Delay -> Reverb -> Limitador -> Destino
+        // Cadena maestra: Bus Instrumentos -> Filtro -> Delay -> Reverb -> Limitador -> Destino
         this.limiter = new Tone.Limiter(-1).toDestination();
         this.reverbNode = new Tone.Reverb({
             decay: 3.8,
@@ -24,7 +25,7 @@ class SoundEngine {
         }).connect(this.limiter);
         this.delayNode = new Tone.FeedbackDelay({
             delayTime: '8n.',
-            feedback: 0.35,
+            feedback: 0.32,
             wet: this.params.delay
         }).connect(this.reverbNode);
         this.filter = new Tone.Filter({
@@ -33,13 +34,35 @@ class SoundEngine {
             Q: this.params.filterQ
         }).connect(this.delayNode);
 
+        // Capa de Bajo dedicada (limpia en graves, fuera del reverb/delay para pegada)
+        this.bassFilter = new Tone.Filter({ frequency: 420, type: 'lowpass', Q: 1.2 }).connect(this.limiter);
+        this.bassSynth = new Tone.MonoSynth({
+            volume: -7,
+            oscillator: { type: 'triangle' },
+            envelope: { attack: 0.01, decay: 0.2, sustain: 0.65, release: 0.25 },
+            filterEnvelope: { attack: 0.01, decay: 0.15, sustain: 0.3, release: 0.2, baseFrequency: 110, octaves: 2 }
+        }).connect(this.bassFilter);
+
+        // Capa de Melodía / Lead dedicada (para que el SMK25 y MelodyLooper corten claro sobre los acordes)
+        this.leadSynth = new Tone.PolySynth(Tone.Synth, { maxPolyphony: 8 }).connect(this.delayNode);
+        this.leadSynth.set({
+            volume: -9,
+            oscillator: { type: 'triangle' },
+            envelope: { attack: 0.01, decay: 0.18, sustain: 0.35, release: 0.45 }
+        });
+
+        this.pianoSampler = null;
+        this.pianoLoaded = false;
+
         this.synth = null;
         this.activeMidiNotes = new Map();
+        this.activeBassMidi = null;
+        this.activeLeadNotes = new Map();
         this.pendingNoteOffs = new Set();
         this.startPromise = null;
         this.maxVoices = 16;
-        this.createSynth(this.synthType);
 
+        this.createSynth(this.synthType);
         this.attachEvents();
         this.initDOM();
     }
@@ -48,28 +71,51 @@ class SoundEngine {
         return type === 'noise' || type === 'white' || type === 'pink' || type === 'brown';
     }
 
-    releaseAllVoices() {
-        if (!this.synth) return;
-        try {
-            if (typeof this.synth.releaseAll === 'function') {
-                this.synth.releaseAll();
-            } else {
-                this.synth.triggerRelease(Tone.now() + 0.01);
-            }
-        } catch (e) { }
+    isSpecialVoiceType(type) {
+        return type === 'fm' || type === 'am' || type === 'rhodes' || type === 'piano';
     }
 
-    isSpecialVoiceType(type) {
-        return type === 'fm' || type === 'am';
+    ensurePianoSampler() {
+        if (this.pianoSampler) return this.pianoSampler;
+        this.pianoSampler = new Tone.Sampler({
+            urls: {
+                C3: 'C3.mp3', 'D#3': 'Ds3.mp3', 'F#3': 'Fs3.mp3', A3: 'A3.mp3',
+                C4: 'C4.mp3', 'D#4': 'Ds4.mp3', 'F#4': 'Fs4.mp3', A4: 'A4.mp3',
+                C5: 'C5.mp3', 'D#5': 'Ds5.mp3'
+            },
+            release: 1.2,
+            baseUrl: 'https://tonejs.github.io/audio/salamander/',
+            onload: () => {
+                this.pianoLoaded = true;
+            }
+        }).connect(this.filter);
+        this.pianoSampler.volume.value = -6;
+        return this.pianoSampler;
+    }
+
+    releaseAllVoices() {
+        if (this.synth) {
+            try {
+                if (typeof this.synth.releaseAll === 'function') {
+                    this.synth.releaseAll();
+                } else if (!this.isNoiseType(this.synthType)) {
+                    // Sampler
+                } else {
+                    this.synth.triggerRelease(Tone.now() + 0.01);
+                }
+            } catch (e) { }
+        }
+        try { this.bassSynth?.triggerRelease(Tone.now() + 0.01); } catch (e) { }
+        try { this.leadSynth?.releaseAll(); } catch (e) { }
     }
 
     createSynth(type) {
-        if (this.synth) {
+        if (this.synth && this.synth !== this.pianoSampler) {
             this.releaseAllVoices();
             try { this.synth.dispose(); } catch (e) { }
         }
         this.activeMidiNotes.clear();
-        this.synthType = type || 'sine';
+        this.synthType = type || 'rhodes';
 
         const envConfig = {
             attack: this.params.attack,
@@ -78,7 +124,21 @@ class SoundEngine {
             release: this.params.release
         };
 
-        if (this.isNoiseType(this.synthType)) {
+        if (this.synthType === 'piano') {
+            this.synth = this.ensurePianoSampler();
+            this.synth.release = this.params.release;
+        } else if (this.synthType === 'rhodes') {
+            this.synth = new Tone.PolySynth(Tone.FMSynth, { maxPolyphony: this.maxVoices }).connect(this.filter);
+            this.synth.set({
+                volume: -10,
+                harmonicity: 1,
+                modulationIndex: 1.8,
+                oscillator: { type: 'sine' },
+                modulation: { type: 'sine' },
+                envelope: { attack: Math.max(0.008, this.params.attack), decay: 0.45, sustain: 0.35, release: this.params.release },
+                modulationEnvelope: { attack: 0.005, decay: 0.25, sustain: 0.1, release: 0.4 }
+            });
+        } else if (this.isNoiseType(this.synthType)) {
             const noiseType = this.synthType === 'noise' ? 'white' : this.synthType;
             this.synth = new Tone.NoiseSynth({
                 volume: -14,
@@ -118,25 +178,27 @@ class SoundEngine {
         Object.assign(this.params, partial);
 
         if (this.synth) {
-            this.synth.set({
-                envelope: {
-                    attack: this.params.attack,
-                    decay: this.params.decay,
-                    sustain: this.params.sustain,
-                    release: this.params.release
-                }
-            });
+            if (this.synthType === 'piano') {
+                this.synth.release = this.params.release;
+            } else {
+                this.synth.set({
+                    envelope: {
+                        attack: this.params.attack,
+                        decay: this.params.decay,
+                        sustain: this.params.sustain,
+                        release: this.params.release
+                    }
+                });
+            }
         }
 
         if (this.filter) {
             this.filter.frequency.value = this.params.filterCutoff;
             this.filter.Q.value = this.params.filterQ;
         }
-
         if (this.reverbNode) {
             this.reverbNode.wet.value = Math.max(0, Math.min(0.9, this.params.reverb ?? 0));
         }
-
         if (this.delayNode) {
             this.delayNode.wet.value = Math.max(0, Math.min(0.75, this.params.delay ?? 0));
         }
@@ -145,6 +207,7 @@ class SoundEngine {
     getState() {
         return {
             type: this.synthType,
+            bassMode: this.bassMode,
             ...this.params
         };
     }
@@ -152,6 +215,8 @@ class SoundEngine {
     syncDOMControls() {
         const selectSynthType = document.getElementById('select-synth-type');
         if (selectSynthType) selectSynthType.value = this.synthType;
+        const selectBassMode = document.getElementById('select-bass-mode');
+        if (selectBassMode) selectBassMode.value = this.bassMode;
 
         const bindings = [
             ['synth-attack', 'synth-attack-val', this.params.attack, (v) => `${Number(v).toFixed(2)}s`],
@@ -173,12 +238,17 @@ class SoundEngine {
     }
 
     initDOM() {
-        const selectSynthType = document.getElementById('select-synth-type');
-        if (selectSynthType) {
-            selectSynthType.addEventListener('change', (e) => {
-                this.bus.emit('synthTypeChanged', e.target.value);
-            });
-        }
+        document.getElementById('select-synth-type')?.addEventListener('change', (e) => {
+            this.bus.emit('synthTypeChanged', e.target.value);
+        });
+
+        document.getElementById('select-bass-mode')?.addEventListener('change', (e) => {
+            this.bassMode = e.target.value;
+            if (this.bassMode === 'off') {
+                try { this.bassSynth?.triggerRelease(Tone.now() + 0.01); } catch (err) { }
+            }
+            this.bus.emit('synthParamsChanged', { bassMode: this.bassMode });
+        });
 
         const sliderMap = [
             ['synth-attack', 'attack', (v) => `${Number(v).toFixed(2)}s`, 'synth-attack-val'],
@@ -202,15 +272,10 @@ class SoundEngine {
             });
         });
 
-        const btnPanic = document.getElementById('btn-panic');
-        if (btnPanic) {
-            btnPanic.addEventListener('click', () => this.bus.emit('panic'));
-        }
+        document.getElementById('btn-panic')?.addEventListener('click', () => this.bus.emit('panic'));
 
         window.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-                this.bus.emit('panic');
-            }
+            if (e.key === 'Escape') this.bus.emit('panic');
         });
 
         const btnToggleAudio = document.getElementById('btn-toggle-audio');
@@ -218,9 +283,7 @@ class SoundEngine {
             btnToggleAudio.addEventListener('click', async () => {
                 this.muted = !this.muted;
                 Tone.Destination.mute = this.muted;
-
                 this.bus.emit('audioMuted', this.muted);
-
                 this.releaseAllVoices();
 
                 if (this.muted) {
@@ -231,17 +294,28 @@ class SoundEngine {
                     btnToggleAudio.textContent = "AUDIO: ON";
                     btnToggleAudio.style.background = "#254099";
                     btnToggleAudio.style.borderColor = "#3a5cce";
-
                     if (Tone.context.state !== 'running') {
                         await Tone.start();
                         this.audioStarted = true;
                     }
-
                     const currentType = document.getElementById('select-synth-type')?.value || this.synthType;
                     this.createSynth(currentType);
                 }
             });
         }
+    }
+
+    async ensureAudioStarted() {
+        if (this.audioStarted) return true;
+        if (!this.startPromise) {
+            this.startPromise = Tone.start().then(() => {
+                this.audioStarted = true;
+            }).finally(() => {
+                this.startPromise = null;
+            });
+        }
+        await this.startPromise;
+        return true;
     }
 
     attachEvents() {
@@ -260,18 +334,16 @@ class SoundEngine {
         });
 
         this.bus.on('synthParamsChanged', (partial) => {
+            if (partial?.bassMode) this.bassMode = partial.bassMode;
             this.applyParams(partial);
             this.syncDOMControls();
         });
 
         this.bus.on('panic', () => {
             this.pendingNoteOffs.clear();
-            this.activeMidiNotes.forEach((entry) => {
-                if (!this.isNoiseType(this.synthType)) {
-                    try { this.synth.triggerRelease(entry.freq, Tone.now() + 0.01); } catch (e) { }
-                }
-            });
             this.activeMidiNotes.clear();
+            this.activeLeadNotes.clear();
+            this.activeBassMidi = null;
             this.releaseAllVoices();
         });
 
@@ -279,6 +351,49 @@ class SoundEngine {
             this.bus.emit('panic');
         });
 
+        // Capa de Bajo dedicada
+        this.bus.on('bassOn', async (data) => {
+            if (this.muted || this.bassMode === 'off' || data?.midi === undefined) return;
+            await this.ensureAudioStarted();
+            const freq = Tone.Frequency(data.midi, 'midi').toNote();
+            const when = data.time ?? Tone.now();
+            const vel = Math.max(0.1, Math.min(1, (data.velocity ?? 95) / 127));
+            try {
+                this.bassSynth.triggerAttack(freq, when, vel);
+                this.activeBassMidi = data.midi;
+            } catch (e) { }
+        });
+
+        this.bus.on('bassOff', (data) => {
+            if (this.activeBassMidi === null) return;
+            const when = data?.time ?? (Tone.now() + 0.01);
+            try { this.bassSynth.triggerRelease(when); } catch (e) { }
+            this.activeBassMidi = null;
+        });
+
+        // Capa de Lead dedicada (para MelodyLooper o melodía explícita)
+        this.bus.on('leadOn', async (data) => {
+            if (this.muted || data?.midi === undefined) return;
+            await this.ensureAudioStarted();
+            const freq = Tone.Frequency(data.midi, 'midi').toNote();
+            const when = data.time ?? Tone.now();
+            const vel = Math.max(0.1, Math.min(1, (data.velocity ?? 95) / 127));
+            try {
+                this.leadSynth.triggerAttack(freq, when, vel);
+                this.activeLeadNotes.set(data.midi, { freq, time: when });
+            } catch (e) { }
+        });
+
+        this.bus.on('leadOff', (data) => {
+            const entry = this.activeLeadNotes.get(data?.midi);
+            if (!entry) return;
+            this.activeLeadNotes.delete(data.midi);
+            try {
+                this.leadSynth.triggerRelease(entry.freq, Math.max(Tone.now(), entry.time + 0.02));
+            } catch (e) { }
+        });
+
+        // Capa principal de Acordes / Teclado
         this.bus.on('noteOn', async (data) => {
             if (this.muted) return;
 
@@ -287,17 +402,11 @@ class SoundEngine {
             this.pendingNoteOffs.delete(midi);
 
             if (!this.audioStarted) {
-                if (!this.startPromise) {
-                    this.startPromise = Tone.start().then(() => {
-                        this.audioStarted = true;
-                    }).finally(() => {
-                        this.startPromise = null;
-                    });
-                }
-                await this.startPromise;
-                // Si el usuario soltó la tecla mientras arrancaba Tone.start(), no disparar
+                await this.ensureAudioStarted();
                 if (this.pendingNoteOffs.delete(midi)) return;
             }
+
+            if (this.synthType === 'piano' && !this.pianoLoaded) return;
 
             if (this.activeMidiNotes.has(midi)) {
                 const oldEntry = this.activeMidiNotes.get(midi);
@@ -311,7 +420,6 @@ class SoundEngine {
                 } catch (e) { }
                 this.activeMidiNotes.delete(midi);
             } else if (!this.isNoiseType(this.synthType) && this.activeMidiNotes.size >= this.maxVoices) {
-                // Liberar la voz más antigua para evitar saturar el PolySynth
                 const oldest = this.activeMidiNotes.entries().next().value;
                 if (oldest) {
                     try { this.synth.triggerRelease(oldest[1].freq, Math.max(Tone.now(), oldest[1].time + 0.01)); } catch (e) { }
@@ -321,7 +429,7 @@ class SoundEngine {
 
             const freq = Tone.Frequency(midi, "midi").toNote();
             const velocity = Math.max(0.05, Math.min(1, (data.velocity ?? 100) / 127));
-            const now = Tone.now();
+            const now = data.time ?? Tone.now();
 
             try {
                 if (this.isNoiseType(this.synthType)) {
@@ -347,7 +455,7 @@ class SoundEngine {
             const entry = this.activeMidiNotes.get(midi);
             this.activeMidiNotes.delete(midi);
             try {
-                const releaseAt = Math.max(Tone.now(), entry.time + 0.02);
+                const releaseAt = Math.max(data.time ?? Tone.now(), entry.time + 0.02);
                 if (this.isNoiseType(this.synthType)) {
                     if (this.activeMidiNotes.size === 0) {
                         this.synth.triggerRelease(releaseAt);

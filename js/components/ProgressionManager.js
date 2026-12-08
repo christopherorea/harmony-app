@@ -6,19 +6,22 @@ class ProgressionManager {
 
         this.isPlaying = false;
         this.currentStep = 0;
-        this.loopInterval = null;
         this.activeLoopNotes = [];
+        this.activeArpNote = null;
         this.lastVoicedNotes = null;
         this.mappedChords = [];
         this.currentNumerals = [];
         this.slotModifiers = [];
         this.slotInversions = [];
+        this.slotBeats = [];
         this.selectedSlotIndex = null;
         this.voiceLeadingEnabled = false;
+        this.articulation = 'strum'; // 'pad' | 'strum' | 'arp_up' | 'arp_down'
+        this.bassMode = 'sustain';
         this.activeSection = 'A';
         this.sections = {
-            A: { numerals: [], slotModifiers: [], slotInversions: [], name: 'Selecciona una progresión' },
-            B: { numerals: ['i', 'bVI', 'bIII', 'bVII'], slotModifiers: [[], [], [], []], slotInversions: [0, 0, 0, 0], name: 'Sección B' }
+            A: { numerals: [], slotModifiers: [], slotInversions: [], slotBeats: [], name: 'Selecciona una progresión' },
+            B: { numerals: ['i', 'bVI', 'bIII', 'bVII'], slotModifiers: [[], [], [], []], slotInversions: [0, 0, 0, 0], slotBeats: [4, 4, 4, 4], name: 'Sección B' }
         };
         this.drumDrivesChords = false;
 
@@ -180,6 +183,32 @@ class ProgressionManager {
                 });
             }
         });
+        document.getElementById('select-articulation')?.addEventListener('change', (e) => {
+            this.articulation = e.target.value || 'strum';
+            this.bus.emit('progressionUpdated', { key: this.currentKey, mode: this.currentMode, mappedChords: this.mappedChords });
+        });
+        this.bus.on('synthParamsChanged', (p) => {
+            if (p?.bassMode) this.bassMode = p.bassMode;
+        });
+        this.bus.on('transportTick', ({ step16, time }) => {
+            if (!this.isPlaying) return;
+            this.handleTransportTick(step16, time);
+        });
+        this.bus.on('transportStateChanged', ({ isPlaying, source }) => {
+            if (!isPlaying && this.isPlaying) {
+                this.isPlaying = false;
+                this.releaseCurrentChord();
+                this.currentStep = 0;
+                this.lastVoicedNotes = null;
+                Tone.Draw.schedule(() => {
+                    this.updatePlayButtonUI();
+                    this.highlightActiveStep(-1);
+                }, Tone.now());
+            } else if (isPlaying && source === 'progression' && !this.isPlaying) {
+                this.isPlaying = true;
+                Tone.Draw.schedule(() => this.updatePlayButtonUI(), Tone.now());
+            }
+        });
 
         // Controles de Loop
         const btnToggleLoop = document.getElementById('btn-toggle-loop');
@@ -248,104 +277,135 @@ class ProgressionManager {
     }
 
     startLoop() {
-        if (this.loopInterval) return;
+        if (this.isPlaying) return;
         this.currentStep = 0;
         this.lastVoicedNotes = null;
         this.isPlaying = true;
         this.updatePlayButtonUI();
+        this.bus.emit('requestTransportStart', { source: 'progression' });
         this.bus.emit('transportStarted', { source: 'progression' });
-
-        const tick = () => {
-            if (!this.isPlaying) return;
-            if (!this.mappedChords || this.mappedChords.length === 0) {
-                this.currentStep = 0;
-                return;
-            }
-            if (isNaN(this.currentStep) || this.currentStep < 0 || this.currentStep >= this.mappedChords.length) {
-                this.currentStep = 0;
-            }
-            this.playStep(this.currentStep);
-            this.currentStep = (this.currentStep + 1) % this.mappedChords.length;
-        };
-
-        tick(); // Ejecutar primer paso inmediatamente
-        const bpm = parseInt(document.getElementById('loop-bpm')?.value || '90');
-        const intervalMs = (60 / bpm) * 2000; // 2 tiempos por acorde
-
-        this.loopInterval = setInterval(tick, intervalMs);
     }
 
     stopLoop() {
         this.isPlaying = false;
-        if (this.loopInterval) {
-            clearInterval(this.loopInterval);
-            this.loopInterval = null;
-        }
         this.releaseCurrentChord();
         this.currentStep = 0;
         this.lastVoicedNotes = null;
         this.updatePlayButtonUI();
         this.highlightActiveStep(-1);
+        this.bus.emit('requestTransportStop');
         this.bus.emit('transportStopped', { source: 'progression' });
     }
 
     restartLoopInterval() {
-        if (this.loopInterval) {
-            clearInterval(this.loopInterval);
-            this.loopInterval = null;
-        }
-
-        const tick = () => {
-            if (!this.isPlaying) return;
-            if (!this.mappedChords || this.mappedChords.length === 0) {
-                this.currentStep = 0;
-                return;
-            }
-            if (isNaN(this.currentStep) || this.currentStep < 0 || this.currentStep >= this.mappedChords.length) {
-                this.currentStep = 0;
-            }
-            this.playStep(this.currentStep);
-            this.currentStep = (this.currentStep + 1) % this.mappedChords.length;
-        };
-
-        const bpm = parseInt(document.getElementById('loop-bpm')?.value || '90');
-        const intervalMs = (60 / bpm) * 2000;
-
-        this.loopInterval = setInterval(tick, intervalMs);
+        // Tone.Transport actualiza el BPM en tiempo real sin reiniciar
     }
 
-    releaseCurrentChord() {
+    getTotalLoopSteps16() {
+        if (!this.mappedChords || this.mappedChords.length === 0) return 16;
+        return this.mappedChords.reduce((sum, _, idx) => sum + ((this.slotBeats[idx] || 4) * 4), 0);
+    }
+
+    handleTransportTick(step16, time) {
+        if (!this.mappedChords || this.mappedChords.length === 0) return;
+        const totalSteps = this.getTotalLoopSteps16();
+        if (totalSteps <= 0) return;
+
+        const pos = step16 % totalSteps;
+        let acc = 0;
+        let activeSlot = 0;
+        let stepInSlot = 0;
+
+        for (let i = 0; i < this.mappedChords.length; i++) {
+            const len = (this.slotBeats[i] || 4) * 4;
+            if (pos >= acc && pos < acc + len) {
+                activeSlot = i;
+                stepInSlot = pos - acc;
+                break;
+            }
+            acc += len;
+        }
+
+        const stepChord = this.mappedChords[activeSlot];
+        if (!stepChord || stepChord.chord === '???') return;
+
+        if (stepInSlot === 0) {
+            this.playSlotAtTime(activeSlot, time);
+            Tone.Draw.schedule(() => this.highlightActiveStep(activeSlot), time);
+        } else if (stepInSlot % 2 === 0) {
+            // Arpegio o pulso de bajo en corcheas
+            if (this.articulation === 'arp_up' || this.articulation === 'arp_down') {
+                const notes = this.activeLoopNotes;
+                if (notes && notes.length > 0) {
+                    if (this.activeArpNote !== null) {
+                        this.bus.emit('noteOff', { midi: this.activeArpNote, time });
+                    }
+                    const ordered = this.articulation === 'arp_down' ? [...notes].reverse() : notes;
+                    const note = ordered[(stepInSlot / 2) % ordered.length];
+                    this.activeArpNote = note;
+                    this.bus.emit('noteOn', { midi: note, velocity: 80 + ((stepInSlot % 4 === 0) ? 10 : 0), time });
+                }
+            }
+            if (this.bassMode === 'pulse' && this.activeBassNote != null) {
+                this.bus.emit('bassOn', { midi: this.activeBassNote, velocity: 85, time });
+            }
+        }
+    }
+
+    releaseCurrentChord(time = undefined) {
+        if (this.activeArpNote !== null) {
+            this.bus.emit('noteOff', { midi: this.activeArpNote, time });
+            this.activeArpNote = null;
+        }
         if (this.activeLoopNotes && this.activeLoopNotes.length > 0) {
             this.activeLoopNotes.forEach(midi => {
-                this.bus.emit('noteOff', { midi: midi });
+                this.bus.emit('noteOff', { midi, time });
             });
             this.activeLoopNotes = [];
         }
+        if (this.activeBassNote != null) {
+            this.bus.emit('bassOff', { midi: this.activeBassNote, time });
+            this.activeBassNote = null;
+        }
     }
 
-    playStep(stepIndex) {
-        this.releaseCurrentChord();
-
-        if (!this.mappedChords || this.mappedChords.length === 0) return;
-        
-        // Validar e inicializar el índice del paso si por cambios dinámicos quedó en NaN o fuera de rango
-        if (isNaN(stepIndex) || stepIndex < 0 || stepIndex >= this.mappedChords.length) {
-            stepIndex = 0;
-            this.currentStep = 0;
-        }
-
+    playSlotAtTime(stepIndex, time) {
+        this.releaseCurrentChord(time);
         const stepChord = this.mappedChords[stepIndex];
         if (!stepChord || stepChord.chord === '???') return;
 
         const prevNotes = this.voiceLeadingEnabled ? this.lastVoicedNotes : null;
-        const notes = this.getChordMidiNotes(stepChord.chord, stepIndex, prevNotes);
-        this.lastVoicedNotes = notes;
+        const allNotes = this.getChordMidiNotes(stepChord.chord, stepIndex, prevNotes);
+        this.lastVoicedNotes = allNotes;
 
-        this.activeLoopNotes = notes;
-        this.activeLoopNotes.forEach(midi => {
-            this.bus.emit('noteOn', { midi: midi, velocity: 85 });
-        });
+        // Separar el bajo (nota más grave) para el MonoSynth dedicado, y las voces superiores para Piano/Rhodes/Pad
+        const sorted = [...allNotes].sort((a, b) => a - b);
+        const bassMidi = sorted[0];
+        const chordNotes = sorted.length > 1 ? sorted.slice(1) : sorted;
 
+        this.activeBassNote = bassMidi;
+        this.bus.emit('bassOn', { midi: bassMidi, velocity: 95, time });
+
+        this.activeLoopNotes = chordNotes;
+        if (this.articulation === 'arp_up' || this.articulation === 'arp_down') {
+            const ordered = this.articulation === 'arp_down' ? [...chordNotes].reverse() : chordNotes;
+            const first = ordered[0];
+            this.activeArpNote = first;
+            this.bus.emit('noteOn', { midi: first, velocity: 90, time });
+        } else if (this.articulation === 'strum') {
+            chordNotes.forEach((midi, idx) => {
+                const vel = 78 + Math.round(Math.sin(idx + stepIndex) * 8 + 6);
+                this.bus.emit('noteOn', { midi, velocity: vel, time: time + idx * 0.022 });
+            });
+        } else {
+            chordNotes.forEach(midi => {
+                this.bus.emit('noteOn', { midi, velocity: 84, time });
+            });
+        }
+    }
+
+    playStep(stepIndex) {
+        this.playSlotAtTime(stepIndex, Tone.now());
         this.highlightActiveStep(stepIndex);
     }
 
@@ -421,6 +481,7 @@ class ProgressionManager {
             numerals: [...this.currentNumerals],
             slotModifiers: this.slotModifiers.map(m => [...(m || [])]),
             slotInversions: [...this.slotInversions],
+            slotBeats: [...this.slotBeats],
             name: document.getElementById('prog-name')?.textContent || `Sección ${this.activeSection}`
         };
     }
@@ -434,6 +495,7 @@ class ProgressionManager {
         this.currentNumerals = [...(target.numerals || [])];
         this.slotModifiers = (target.slotModifiers || []).map(m => [...(m || [])]);
         this.slotInversions = [...(target.slotInversions || [])];
+        this.slotBeats = [...(target.slotBeats || [])];
         this.selectSlotForEdit(null);
         document.querySelectorAll('.section-btn').forEach(b => b.classList.toggle('active', b.dataset.section === sectionId));
         this.bus.emit('sectionChanged', { section: sectionId, copyFromA: false });
@@ -447,6 +509,7 @@ class ProgressionManager {
             numerals: [...(src.numerals || [])],
             slotModifiers: (src.slotModifiers || []).map(m => [...(m || [])]),
             slotInversions: [...(src.slotInversions || [])],
+            slotBeats: [...(src.slotBeats || [])],
             name: `${src.name || 'Semilla'} (Var B)`
         };
         if (this.activeSection !== 'B') {
@@ -457,6 +520,7 @@ class ProgressionManager {
         this.currentNumerals = [...target.numerals];
         this.slotModifiers = target.slotModifiers.map(m => [...m]);
         this.slotInversions = [...target.slotInversions];
+        this.slotBeats = [...target.slotBeats];
         this.selectSlotForEdit(null);
         this.bus.emit('sectionChanged', { section: 'B', copyFromA: true });
         this.applyCurrentNumerals(target.name);
@@ -533,10 +597,12 @@ class ProgressionManager {
             this.currentNumerals.shift();
             this.slotModifiers.shift();
             this.slotInversions.shift();
+            this.slotBeats.shift();
         }
         this.currentNumerals.push(token);
         this.slotModifiers.push(Array.isArray(chordData?.extensions) ? [...chordData.extensions] : []);
         this.slotInversions.push(chordData?.isInverted ? 1 : 0);
+        this.slotBeats.push(4);
         this.applyCurrentNumerals('Personalizada (Capturada)');
     }
 
@@ -581,9 +647,11 @@ class ProgressionManager {
         this.currentNumerals.forEach((_, idx) => {
             if (!Array.isArray(this.slotModifiers[idx])) this.slotModifiers[idx] = [];
             if (typeof this.slotInversions[idx] !== 'number') this.slotInversions[idx] = 0;
+            if (typeof this.slotBeats[idx] !== 'number') this.slotBeats[idx] = 4;
         });
         this.slotModifiers.length = this.currentNumerals.length;
         this.slotInversions.length = this.currentNumerals.length;
+        this.slotBeats.length = this.currentNumerals.length;
         this.saveCurrentSectionState();
 
         const mappedChords = this.currentNumerals.map((roman, idx) => {
@@ -591,7 +659,8 @@ class ProgressionManager {
                 roman: roman,
                 chord: this.getChordNameForDegree(roman),
                 modifiers: [...(this.slotModifiers[idx] || [])],
-                inversion: this.slotInversions[idx] || 0
+                inversion: this.slotInversions[idx] || 0,
+                beats: this.slotBeats[idx] || 4
             };
         });
 
@@ -705,6 +774,20 @@ class ProgressionManager {
 
             box.appendChild(select);
             if (isFilled) {
+                const beatBtn = document.createElement('button');
+                beatBtn.type = 'button';
+                beatBtn.className = 'slot-beat-btn';
+                beatBtn.title = 'Duración de este acorde en tiempos (clic: 4 → 2 → 1 → 8)';
+                beatBtn.textContent = `${this.slotBeats[i] || 4}b`;
+                beatBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    const cycle = [4, 2, 1, 8];
+                    const cur = this.slotBeats[i] || 4;
+                    this.slotBeats[i] = cycle[(cycle.indexOf(cur) + 1) % cycle.length];
+                    this.applyCurrentNumerals(document.getElementById('prog-name')?.textContent || 'Personalizada');
+                });
+                box.appendChild(beatBtn);
+
                 const editBtn = document.createElement('button');
                 editBtn.type = 'button';
                 editBtn.className = `slot-edit-btn ${this.selectedSlotIndex === i ? 'active' : ''}`;

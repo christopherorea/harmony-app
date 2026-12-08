@@ -1,22 +1,17 @@
 class SessionExporter {
-    constructor(bus, progressionManager, soundEngine, drumMachine = null) {
+    constructor(bus, progressionManager, soundEngine, drumMachine = null, melodyLooper = null, transportEngine = null) {
         this.bus = bus;
         this.progressionManager = progressionManager;
         this.soundEngine = soundEngine;
         this.drumMachine = drumMachine;
+        this.melodyLooper = melodyLooper;
+        this.transportEngine = transportEngine;
         this.initDOM();
     }
 
     initDOM() {
-        const btnExportMidi = document.getElementById('btn-export-midi');
-        if (btnExportMidi) {
-            btnExportMidi.addEventListener('click', () => this.exportMidi());
-        }
-
-        const btnExportJson = document.getElementById('btn-export-json');
-        if (btnExportJson) {
-            btnExportJson.addEventListener('click', () => this.exportJson());
-        }
+        document.getElementById('btn-export-midi')?.addEventListener('click', () => this.exportMidi());
+        document.getElementById('btn-export-json')?.addEventListener('click', () => this.exportJson());
 
         const btnImportJson = document.getElementById('btn-import-json');
         const fileInput = document.getElementById('import-session-file');
@@ -47,19 +42,22 @@ class SessionExporter {
         const pm = this.progressionManager;
         pm?.saveCurrentSectionState();
         return {
-            version: 2,
+            version: 3,
             name: document.getElementById('prog-name')?.textContent || 'Custom Session',
             goal: document.getElementById('session-goal')?.value || '',
             key: pm?.currentKey || 'C',
             mode: pm?.currentMode || 'ionian',
             bpm: this.getBpm(),
+            articulation: pm?.articulation || 'strum',
+            transport: this.transportEngine ? this.transportEngine.getState() : null,
             activeSection: pm?.activeSection || 'A',
             voiceLeadingEnabled: !!pm?.voiceLeadingEnabled,
             sections: pm?.sections || null,
             numerals: [...(pm?.currentNumerals || [])],
-            chords: (pm?.mappedChords || []).map(c => ({ roman: c.roman, chord: c.chord, modifiers: c.modifiers || [], inversion: c.inversion || 0 })),
+            chords: (pm?.mappedChords || []).map(c => ({ roman: c.roman, chord: c.chord, modifiers: c.modifiers || [], inversion: c.inversion || 0, beats: c.beats || 4 })),
             synth: this.soundEngine ? this.soundEngine.getState() : null,
-            drums: this.drumMachine ? this.drumMachine.getState() : null
+            drums: this.drumMachine ? this.drumMachine.getState() : null,
+            melody: this.melodyLooper ? this.melodyLooper.getState() : null
         };
     }
 
@@ -93,26 +91,39 @@ class SessionExporter {
         return bytes;
     }
 
+    eventsToTrackBytes(events, includeTempoBpm = null) {
+        events.sort((a, b) => a.tick - b.tick);
+        const bytes = [];
+        if (includeTempoBpm !== null) {
+            const mpqn = Math.round(60000000 / includeTempoBpm);
+            bytes.push(0x00, 0xff, 0x51, 0x03, (mpqn >> 16) & 0xff, (mpqn >> 8) & 0xff, mpqn & 0xff);
+        }
+        let lastTick = 0;
+        events.forEach(ev => {
+            const delta = Math.max(0, ev.tick - lastTick);
+            bytes.push(...this.encodeVarLen(delta), ev.type, ev.note & 0x7f, ev.vel);
+            lastTick = ev.tick;
+        });
+        bytes.push(0x00, 0xff, 0x2f, 0x00);
+        return bytes;
+    }
+
     exportMidi() {
         const pm = this.progressionManager;
         pm?.saveCurrentSectionState();
-
-        const ticksPerQuarter = 480;
-        const stepTicks = ticksPerQuarter / 4; // semicorchea = 120 ticks
-        const drumSteps = this.drumMachine?.steps || 16;
-        const barTicks = stepTicks * drumSteps;
-        const chordTicks = ticksPerQuarter * 2;
-        const bpm = this.getBpm();
-        const mpqn = Math.round(60000000 / bpm);
-
         this.drumMachine?.saveCurrentSectionPattern?.();
 
-        // Recopilar secciones a exportar (A y B con sus propios acordes y ritmos)
-        const secA = pm?.sections?.A?.numerals?.length ? pm.sections.A : { numerals: pm?.currentNumerals || [], slotModifiers: pm?.slotModifiers || [], slotInversions: pm?.slotInversions || [] };
+        const ticksPerQuarter = 480;
+        const stepTicks = ticksPerQuarter / 4; // 120 ticks por semicorchea
+        const bpm = this.getBpm();
+        const articulation = pm?.articulation || 'strum';
+
+        const secA = pm?.sections?.A?.numerals?.length ? pm.sections.A : { numerals: pm?.currentNumerals || [], slotModifiers: pm?.slotModifiers || [], slotInversions: pm?.slotInversions || [], slotBeats: pm?.slotBeats || [] };
         const secB = pm?.sections?.B?.numerals?.length ? pm.sections.B : null;
         const sectionsToExport = secB ? [{ id: 'A', sec: secA }, { id: 'B', sec: secB }] : [{ id: 'A', sec: secA }];
 
         const chordEvents = [];
+        const bassEvents = [];
         const drumEvents = [];
         const drumMap = { kick: 36, snare: 38, hat: 42, perc: 37 };
         let cursorTick = 0;
@@ -120,18 +131,13 @@ class SessionExporter {
         sectionsToExport.forEach(({ id, sec }) => {
             const numerals = sec.numerals || [];
             if (numerals.length === 0) return;
-            const secDrumSnap = this.drumMachine?.sectionPatterns?.[id] || this.drumMachine?.snapshotCurrentPattern?.();
-            const secSteps = secDrumSnap?.steps || drumSteps;
-            const secBarTicks = stepTicks * secSteps;
-            const chordTrackObj = secDrumSnap?.tracks?.[4];
-            const chordTrackSteps = (!chordTrackObj?.muted && chordTrackObj?.steps) ? chordTrackObj.steps : [];
-            const hasRhythmicChords = chordTrackSteps.some(v => v && typeof v === 'object');
 
             const chords = numerals.map((roman, idx) => ({
                 roman,
                 chord: pm.getChordNameForDegree(roman),
                 modifiers: sec.slotModifiers?.[idx] || [],
-                inversion: sec.slotInversions?.[idx] || 0
+                inversion: sec.slotInversions?.[idx] || 0,
+                beats: sec.slotBeats?.[idx] || 4
             }));
 
             let prevNotes = null;
@@ -150,38 +156,26 @@ class SessionExporter {
             };
 
             const sectionStartTick = cursorTick;
-            if (hasRhythmicChords) {
-                const activeSteps = [];
-                for (let s = 0; s < secSteps; s++) {
-                    if (chordTrackSteps[s] && typeof chordTrackSteps[s] === 'object') {
-                        activeSteps.push({ step: s, slot: chordTrackSteps[s].slot, type: chordTrackSteps[s].type });
-                    }
-                }
-                activeSteps.forEach((item, idx) => {
-                    const startTick = cursorTick + item.step * stepTicks;
-                    const nextStep = activeSteps[idx + 1]?.step ?? secSteps;
-                    const durTicks = item.type === 2
-                        ? Math.floor(stepTicks * 0.7)
-                        : Math.max(stepTicks, (nextStep - item.step) * stepTicks - 10);
-                    const notes = resolveSlotNotes(item.slot);
-                    notes.forEach(midi => {
-                        chordEvents.push({ tick: startTick, type: 0x90, note: midi, vel: item.type === 2 ? 78 : 85 });
-                        chordEvents.push({ tick: startTick + durTicks, type: 0x80, note: midi, vel: 0 });
-                    });
-                });
-                cursorTick += secBarTicks;
-            } else {
-                chords.forEach((_, idx) => {
-                    const notes = resolveSlotNotes(idx);
-                    notes.forEach(midi => {
-                        chordEvents.push({ tick: cursorTick, type: 0x90, note: midi, vel: 85 });
-                        chordEvents.push({ tick: cursorTick + chordTicks - 10, type: 0x80, note: midi, vel: 0 });
-                    });
-                    cursorTick += chordTicks;
-                });
-            }
+            chords.forEach((c, idx) => {
+                const durTicks = (c.beats || 4) * ticksPerQuarter;
+                const allNotes = resolveSlotNotes(idx).sort((a, b) => a - b);
+                if (allNotes.length > 0) {
+                    const bassNote = allNotes[0];
+                    const upper = allNotes.length > 1 ? allNotes.slice(1) : allNotes;
+                    bassEvents.push({ tick: cursorTick, type: 0x91, note: bassNote, vel: 95 });
+                    bassEvents.push({ tick: cursorTick + durTicks - 10, type: 0x81, note: bassNote, vel: 0 });
 
-            // Batería de esta sección
+                    upper.forEach((midi, nIdx) => {
+                        const stagger = articulation === 'strum' ? nIdx * 16 : 0;
+                        chordEvents.push({ tick: cursorTick + stagger, type: 0x90, note: midi, vel: 84 });
+                        chordEvents.push({ tick: cursorTick + durTicks - 10, type: 0x80, note: midi, vel: 0 });
+                    });
+                }
+                cursorTick += durTicks;
+            });
+
+            const secDrumSnap = this.drumMachine?.sectionPatterns?.[id] || this.drumMachine?.snapshotCurrentPattern?.();
+            const secSteps = secDrumSnap?.steps || this.drumMachine?.steps || 16;
             if (secDrumSnap?.tracks) {
                 const secLenTicks = cursorTick - sectionStartTick;
                 for (let relTick = 0; relTick < secLenTicks; relTick += stepTicks) {
@@ -200,36 +194,26 @@ class SessionExporter {
 
         if (chordEvents.length === 0) return;
 
-        chordEvents.sort((a, b) => a.tick - b.tick);
-        const trackBytes = [0x00, 0xff, 0x51, 0x03, (mpqn >> 16) & 0xff, (mpqn >> 8) & 0xff, mpqn & 0xff];
-        let lastChordTick = 0;
-        chordEvents.forEach(ev => {
-            const delta = Math.max(0, ev.tick - lastChordTick);
-            trackBytes.push(...this.encodeVarLen(delta), ev.type, ev.note & 0x7f, ev.vel);
-            lastChordTick = ev.tick;
-        });
-        trackBytes.push(0x00, 0xff, 0x2f, 0x00);
+        const tracks = [this.eventsToTrackBytes(chordEvents, bpm)];
+        if (bassEvents.length > 0) tracks.push(this.eventsToTrackBytes(bassEvents));
 
-        const tracks = [trackBytes];
-
-        // Pista 2: Caja de Ritmos (Kick, Snare, Hat, Perc) en Canal 10 GM
-        if (drumEvents.length > 0) {
-            drumEvents.sort((a, b) => a.tick - b.tick);
-            const drumBytes = [];
-            let lastTick = 0;
-            drumEvents.forEach(ev => {
-                const delta = Math.max(0, ev.tick - lastTick);
-                drumBytes.push(...this.encodeVarLen(delta), ev.type, ev.note & 0x7f, ev.vel);
-                lastTick = ev.tick;
+        const melodyEvents = [];
+        if (this.melodyLooper?.events?.length && !this.melodyLooper.isMuted) {
+            this.melodyLooper.events.forEach(ev => {
+                const startTick = ev.step16 * stepTicks;
+                const durTicks = Math.max(stepTicks, (ev.durSteps || 2) * stepTicks - 10);
+                melodyEvents.push({ tick: startTick, type: 0x92, note: ev.midi, vel: ev.velocity || 95 });
+                melodyEvents.push({ tick: startTick + durTicks, type: 0x82, note: ev.midi, vel: 0 });
             });
-            drumBytes.push(0x00, 0xff, 0x2f, 0x00);
-            tracks.push(drumBytes);
+            tracks.push(this.eventsToTrackBytes(melodyEvents));
         }
 
+        if (drumEvents.length > 0) tracks.push(this.eventsToTrackBytes(drumEvents));
+
         const header = [
-            0x4d, 0x54, 0x68, 0x64, // MThd
-            0x00, 0x00, 0x00, 0x06, // header length
-            0x00, tracks.length > 1 ? 0x01 : 0x00, // format 1 si hay 2 pistas
+            0x4d, 0x54, 0x68, 0x64,
+            0x00, 0x00, 0x00, 0x06,
+            0x00, tracks.length > 1 ? 0x01 : 0x00,
             0x00, tracks.length,
             (ticksPerQuarter >> 8) & 0xff, ticksPerQuarter & 0xff
         ];

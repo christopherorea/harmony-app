@@ -233,7 +233,8 @@ stack(
             }
         });
 
-        const code = `// Entorno 1:1 (${pm?.currentKey || 'C'} ${pm?.currentMode || 'ionian'} · ${bpm} BPM · ${drumSteps} pasos)\nstack(\n${layers.join(',\n')}\n).cpm(${cpm})`;
+        this.lastCpm = cpm;
+        const code = `// Entorno 1:1 (${pm?.currentKey || 'C'} ${pm?.currentMode || 'ionian'} · ${bpm} BPM · ${drumSteps} pasos)\nsetcpm(${cpm});\n\nstack(\n${layers.join(',\n')}\n)`;
         this.bus.emit('injectToEditor', code);
         const footer = this.container?.querySelector('.strudel-footer span');
         if (footer) {
@@ -297,13 +298,22 @@ stack(
                 const initStrudel = mod.initStrudel || mod.default?.initStrudel;
                 const evaluate = mod.evaluate || mod.default?.evaluate;
                 const hush = mod.hush || mod.default?.hush;
+                const setcps = mod.setcps || mod.default?.setcps;
+                const setcpm = mod.setcpm || mod.default?.setcpm;
 
                 if (!initStrudel || !evaluate) {
                     throw new Error("No se pudieron cargar las funciones nativas de @strudel/web");
                 }
 
                 await initStrudel();
-                this.strudel = { evaluate, hush };
+                this.strudel = { evaluate, hush, setcps, setcpm };
+            }
+
+            if (this.lastCpm) {
+                try {
+                    if (typeof this.strudel.setcpm === 'function') this.strudel.setcpm(this.lastCpm);
+                    else if (typeof this.strudel.setcps === 'function') this.strudel.setcps(this.lastCpm / 60);
+                } catch (e) { }
             }
 
             // 2. Detener audio previo de forma segura (Hush)

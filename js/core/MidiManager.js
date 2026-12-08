@@ -40,9 +40,9 @@ class MidiManager {
         const msgType = comando & 0xf0;
 
         if (msgType === 144 && velocidad > 0) {
-            this.bus.emit('noteOn', { midi: notaMidi, velocity: velocidad });
+            this.bus.emit('noteOn', { midi: notaMidi, velocity: velocidad, sourceIsLive: true });
         } else if (msgType === 128 || (msgType === 144 && velocidad === 0)) {
-            this.bus.emit('noteOff', { midi: notaMidi });
+            this.bus.emit('noteOff', { midi: notaMidi, sourceIsLive: true });
         }
     }
 }

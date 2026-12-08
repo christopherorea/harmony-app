@@ -105,7 +105,7 @@ class Keyboard {
             key.addEventListener('mousedown', (e) => {
                 e.preventDefault();
                 this.activeMouseMidis.add(midiNote);
-                this.bus.emit('noteOn', { midi: midiNote, velocity: 100 });
+                this.bus.emit('noteOn', { midi: midiNote, velocity: 100, sourceIsLive: true });
             });
 
             // Al soltar el ratón
@@ -198,7 +198,7 @@ class Keyboard {
                 }
             }
             if (midiNote !== undefined) {
-                this.bus.emit('noteOn', { midi: midiNote, velocity: 100 });
+                this.bus.emit('noteOn', { midi: midiNote, velocity: 100, sourceIsLive: true });
                 activeComputerNotes.set(key, midiNote);
             }
         });
