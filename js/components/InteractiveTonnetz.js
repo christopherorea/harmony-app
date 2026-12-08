@@ -13,35 +13,42 @@ class InteractiveTonnetz {
         };
         this.midiToNodeMap = new Map();
         this.radius = 22; 
-        this.startMidi = 48; 
-        this.activeMidiNotes = new Set(); 
+        this.startMidi = 60; 
+        this.octaveOffset = 0;
+        this.activeMidiNotes = new Set();
+        this.progressionPitches = new Set();
+        this.progressionTriads = []; 
 
         this.drawBasicGrid();
-        this.attachKeyboardEvents();
         this.initEvents();
         this.activeElementNotes = new Map();
     }
 
     initEvents() {
-        this.bus.on('keyChanged', (data) => {
-            if (data.type === 'maj') {
-                this.startMidi = 48; 
-            } else if (data.type === 'min') {
-                this.startMidi = 36; 
-            } else if (data.type === 'dim') {
-                this.startMidi = 24; 
-            }
-            //console.log(`[Tonnetz] Transponiendo base de octava (startMidi): ${this.startMidi}`);
+        this.bus.on('octaveChanged', (offset) => {
+            this.octaveOffset = offset;
+            this.startMidi = 60 + (offset * 12);
             this.drawBasicGrid();
         });
 
-        this.bus.on('noteOn', (data) => {
-            this.activeMidiNotes.add(data.midi);
-            this.highlightTriangles(this.activeMidiNotes);
+        this.bus.on('viewChanged', (view) => {
+            if (view === 'tonnetz') {
+                requestAnimationFrame(() => this.drawBasicGrid());
+            }
         });
 
-        this.bus.on('noteOff', (data) => {
-            this.activeMidiNotes.delete(data.midi);
+        this.bus.on('progressionUpdated', (data) => {
+            const pitches = new Set();
+            const triads = [];
+            (data?.mappedChords || []).forEach(item => {
+                const chordPitches = MusicTheory.getChordPitchClasses(item.chord);
+                if (chordPitches.length >= 3) {
+                    chordPitches.forEach(p => pitches.add(p));
+                    triads.push(new Set(chordPitches));
+                }
+            });
+            this.progressionPitches = pitches;
+            this.progressionTriads = triads;
             if (this.activeMidiNotes.size === 0) {
                 this.clearHighlights();
             } else {
@@ -49,19 +56,32 @@ class InteractiveTonnetz {
             }
         });
 
+        this.bus.on('noteOn', (data) => {
+            this.activeMidiNotes.add(data.midi);
+            if (document.getElementById('tab-tonnetz')?.classList.contains('active')) {
+                this.highlightTriangles(this.activeMidiNotes);
+            }
+        });
+
+        this.bus.on('noteOff', (data) => {
+            this.activeMidiNotes.delete(data.midi);
+            if (!document.getElementById('tab-tonnetz')?.classList.contains('active')) return;
+            if (this.activeMidiNotes.size === 0) {
+                this.clearHighlights();
+            } else {
+                this.highlightTriangles(this.activeMidiNotes);
+            }
+        });
+
+        this.bus.on('panic', () => {
+            this.activeMidiNotes.clear();
+            this.activeKeys.clear();
+            this.clearHighlights();
+        });
+
         this.activeModifiers = [];
         this.bus.on('modifiersUpdated', (mods) => {
             this.activeModifiers = mods;
-
-            // CORRECCIÓN: Solo aplicar extensiones dinámicamente si hay un acorde activo (3 o más notas)
-            if (this.activeMidiNotes.size >= 3) {
-                const rootMidi = Math.min(...this.activeMidiNotes);
-                const extendedNotes = this.getExtendedNotes(rootMidi, mods);
-
-                extendedNotes.forEach(midi => {
-                    this.bus.emit('noteOn', { midi, velocity: 80 });
-                });
-            }
         });
     }
 
@@ -195,13 +215,14 @@ class InteractiveTonnetz {
                 const yA = cy + i * yUnit;
                 const pitchA = ((i - 7 * j) % 12 + 12) % 12;
 
+                const rawMidiA = this.startMidi + (i - 7 * j);
                 const nodeA = {
                     key: `A_${j}_${i}`,
                     type: 'A',
                     x: xA, y: yA,
                     pitch: pitchA,
                     noteName: noteNames[pitchA],
-                    midi: this.startMidi + (pitchA % 12)
+                    midi: Math.max(24, Math.min(108, rawMidiA))
                 };
                 nodesData.push(nodeA);
 
@@ -209,13 +230,14 @@ class InteractiveTonnetz {
                 const yB = cy + (i + 0.5) * yUnit;
                 const pitchB = ((i - 7 * j + 4) % 12 + 12) % 12;
 
+                const rawMidiB = this.startMidi + (i - 7 * j + 4);
                 const nodeB = {
                     key: `B_${j}_${i}`,
                     type: 'B',
                     x: xB, y: yB,
                     pitch: pitchB,
                     noteName: noteNames[pitchB],
-                    midi: this.startMidi + (pitchB % 12)
+                    midi: Math.max(24, Math.min(108, rawMidiB))
                 };
                 nodesData.push(nodeB);
             }
@@ -469,76 +491,71 @@ class InteractiveTonnetz {
             notesToOff.forEach(midi => this.bus.emit('noteOff', { midi }));
             this.activeElementNotes.delete(d.key);
         });
+
+        this.clearHighlights();
+    }
+
+    isFaceInProgression(d) {
+        if (!this.progressionTriads || this.progressionTriads.length === 0) return false;
+        const facePitches = d.vertices.map(v => v.pitch);
+        return this.progressionTriads.some(triad => facePitches.every(p => triad.has(p)));
     }
 
     highlightTriangles(activeMidiNotes) {
         const activePitches = new Set(Array.from(activeMidiNotes).map(m => m % 12));
 
         d3.selectAll('.tonnetz-face')
-            .transition().duration(100)
+            .interrupt()
             .attr('fill', d => {
                 const allActive = d.vertices.every(v => activePitches.has(v.pitch));
                 if (allActive) {
                     return d.type === 'major' ? 'rgba(245, 176, 65, 0.45)' : 'rgba(79, 168, 255, 0.45)';
                 }
+                if (this.isFaceInProgression(d)) {
+                    return 'rgba(184, 151, 66, 0.12)';
+                }
                 return d.type === 'major' ? 'rgba(245, 176, 65, 0.02)' : 'rgba(79, 168, 255, 0.02)';
             })
             .attr('stroke', d => {
                 const allActive = d.vertices.every(v => activePitches.has(v.pitch));
-                return allActive ? '#ffffff' : 'rgba(184, 151, 66, 0.15)';
+                if (allActive) return '#ffffff';
+                return this.isFaceInProgression(d) ? 'rgba(184, 151, 66, 0.42)' : 'rgba(184, 151, 66, 0.15)';
             });
 
         d3.selectAll('.tonnetz-node circle')
-            .transition().duration(100)
-            .attr('fill', d => activePitches.has(d.pitch) ? '#ffd700' : '#121214')
-            .attr('stroke', d => activePitches.has(d.pitch) ? '#ffffff' : '#b89742')
+            .interrupt()
+            .attr('fill', d => {
+                if (activePitches.has(d.pitch)) return '#ffd700';
+                return this.progressionPitches.has(d.pitch) ? 'rgba(184, 151, 66, 0.22)' : '#121214';
+            })
+            .attr('stroke', d => {
+                if (activePitches.has(d.pitch)) return '#ffffff';
+                return this.progressionPitches.has(d.pitch) ? '#d4b259' : '#b89742';
+            })
             .attr('r', d => activePitches.has(d.pitch) ? this.radius - 2 : this.radius - 4);
 
         d3.selectAll('.tonnetz-node text')
-            .transition().duration(100)
+            .interrupt()
             .attr('fill', d => activePitches.has(d.pitch) ? '#000000' : '#ffffff');
     }
 
     clearHighlights() {
         d3.selectAll('.tonnetz-face')
-            .transition().duration(100)
-            .attr('fill', d => d.type === 'major' ? 'rgba(245, 176, 65, 0.02)' : 'rgba(79, 168, 255, 0.02)')
-            .attr('stroke', 'rgba(184, 151, 66, 0.15)');
+            .interrupt()
+            .attr('fill', d => {
+                if (this.isFaceInProgression(d)) return 'rgba(184, 151, 66, 0.12)';
+                return d.type === 'major' ? 'rgba(245, 176, 65, 0.02)' : 'rgba(79, 168, 255, 0.02)';
+            })
+            .attr('stroke', d => this.isFaceInProgression(d) ? 'rgba(184, 151, 66, 0.42)' : 'rgba(184, 151, 66, 0.15)');
 
         d3.selectAll('.tonnetz-node circle')
-            .transition().duration(100)
-            .attr('fill', '#121214')
-            .attr('stroke', '#b89742')
+            .interrupt()
+            .attr('fill', d => this.progressionPitches.has(d.pitch) ? 'rgba(184, 151, 66, 0.22)' : '#121214')
+            .attr('stroke', d => this.progressionPitches.has(d.pitch) ? '#d4b259' : '#b89742')
             .attr('r', this.radius - 4);
 
         d3.selectAll('.tonnetz-node text')
-            .transition().duration(100)
+            .interrupt()
             .attr('fill', '#ffffff');
-    }
-
-    attachKeyboardEvents() {
-        window.addEventListener('keydown', (event) => {
-            const key = event.key.toLowerCase();
-            const midiNote = this.keyToMidiMap[key];
-
-            if (midiNote !== undefined && !this.activeKeys.has(key)) {
-                if (document.getElementById('tab-tonnetz').classList.contains('active')) {
-                    this.activeKeys.add(key);
-                    this.bus.emit('noteOn', { midi: midiNote, velocity: 100 });
-                }
-            }
-        });
-
-        window.addEventListener('keyup', (event) => {
-            const key = event.key.toLowerCase();
-            const midiNote = this.keyToMidiMap[key];
-
-            if (midiNote !== undefined && this.activeKeys.has(key)) {
-                if (document.getElementById('tab-tonnetz').classList.contains('active')) {
-                    this.activeKeys.delete(key);
-                    this.bus.emit('noteOff', { midi: midiNote });
-                }
-            }
-        });
     }
 }

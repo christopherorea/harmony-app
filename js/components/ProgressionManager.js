@@ -8,10 +8,29 @@ class ProgressionManager {
         this.currentStep = 0;
         this.loopInterval = null;
         this.activeLoopNotes = [];
+        this.lastVoicedNotes = null;
         this.mappedChords = [];
         this.currentNumerals = [];
+        this.slotModifiers = [];
+        this.slotInversions = [];
+        this.selectedSlotIndex = null;
+        this.voiceLeadingEnabled = false;
+        this.activeSection = 'A';
+        this.sections = {
+            A: { numerals: [], slotModifiers: [], slotInversions: [], name: 'Selecciona una progresión' },
+            B: { numerals: ['i', 'bVI', 'bIII', 'bVII'], slotModifiers: [[], [], [], []], slotInversions: [0, 0, 0, 0], name: 'Sección B' }
+        };
+        this.drumDrivesChords = false;
 
         this.presets = {
+            // --- ATMOSFÉRICOS / MODALES / PULSO NOCTURNO ---
+            cathedralDrift:  { name: "Catedral Fría / Etérea (i, bVI, bIII, bVII)", numerals: ['i', 'bVI', 'bIII', 'bVII'] },
+            warmRefuge:      { name: "Refugio Íntimo (i, iv, bVI, v)",             numerals: ['i', 'iv', 'bVI', 'v'] },
+            nostalgicMemory: { name: "Memoria Nostálgica (i, bVII, bVI, iv)",      numerals: ['i', 'bVII', 'bVI', 'iv'] },
+            tensionBreak:    { name: "Tensión y Quiebre (i, bII, bVI, V)",         numerals: ['i', 'bII', 'bVI', 'V'] },
+            dorianPulse:     { name: "Pulso Dórico Nocturno (i, IV, bIII, bVII)",  numerals: ['i', 'IV', 'bIII', 'bVII'] },
+            drivingReturn:   { name: "Impulso y Regreso (bVI, bVII, i, bIII)",     numerals: ['bVI', 'bVII', 'i', 'bIII'] },
+
             // --- POP / ROCK FUNDAMENTAL ---
             popClassic1: { name: "I, V, vi, IV (Pop Classic 1)", numerals: ['I', 'V', 'VI', 'IV'] },
             popClassic2: { name: "vi, IV, I, V (Pop Classic 2)", numerals: ['VI', 'IV', 'I', 'V'] },
@@ -80,9 +99,82 @@ class ProgressionManager {
         });
 
         // Escuchar si el acorde actual pertenece a la progresión cargada en las cajas superiores
+        this.lastDetectedChord = null;
+        this.isCaptureArmed = false;
+
         this.bus.on('chordDetected', (chordData) => {
             const chordName = typeof chordData === 'object' ? chordData.name : chordData;
+            this.lastDetectedChord = chordName;
             this.updateProgressionStatus(chordName);
+            if (this.isCaptureArmed && chordName) {
+                this.captureChord(chordName);
+                this.setCaptureArmed(false);
+            }
+        });
+        this.bus.on('chordCleared', () => {
+            this.lastDetectedChord = null;
+        });
+        this.bus.on('panic', () => this.stopLoop());
+
+        const btnCapture = document.getElementById('btn-capture-chord');
+        if (btnCapture) {
+            btnCapture.addEventListener('click', () => {
+                if (this.lastDetectedChord) {
+                    this.captureChord(this.lastDetectedChord);
+                    this.setCaptureArmed(false);
+                } else {
+                    this.setCaptureArmed(!this.isCaptureArmed);
+                }
+            });
+        }
+        this.octaveOffset = 0;
+        this.activeModifiers = [];
+        this.bus.on('octaveChanged', (offset) => {
+            this.octaveOffset = offset;
+        });
+        this.bus.on('modifiersUpdated', (mods) => {
+            const arr = Array.isArray(mods) ? [...mods] : [];
+            if (this.selectedSlotIndex !== null && this.selectedSlotIndex < this.currentNumerals.length) {
+                this.slotModifiers[this.selectedSlotIndex] = arr;
+                this.renderSlots();
+                this.bus.emit('progressionUpdated', {
+                    key: this.currentKey,
+                    mode: this.currentMode,
+                    mappedChords: this.mappedChords
+                });
+            } else {
+                this.activeModifiers = arr;
+            }
+        });
+        this.bus.on('drumsUpdated', (drumState) => {
+            const chordTrack = drumState?.tracks?.find(t => t.id === 'chords');
+            this.drumDrivesChords = !!(drumState?.syncWithMusic && chordTrack?.steps?.some(Boolean));
+        });
+
+        document.querySelectorAll('.section-btn').forEach(btn => {
+            btn.addEventListener('click', () => this.switchSection(btn.dataset.section));
+        });
+        document.getElementById('btn-copy-a-to-b')?.addEventListener('click', () => this.copyAToB());
+        document.getElementById('btn-voice-leading')?.addEventListener('click', (e) => {
+            this.voiceLeadingEnabled = !this.voiceLeadingEnabled;
+            e.currentTarget.classList.toggle('active', this.voiceLeadingEnabled);
+            this.bus.emit('progressionUpdated', {
+                key: this.currentKey,
+                mode: this.currentMode,
+                mappedChords: this.mappedChords
+            });
+        });
+        document.getElementById('select-inversion')?.addEventListener('change', (e) => {
+            const inv = parseInt(e.target.value, 10) || 0;
+            if (this.selectedSlotIndex !== null && this.selectedSlotIndex < this.currentNumerals.length) {
+                this.slotInversions[this.selectedSlotIndex] = inv;
+                this.renderSlots();
+                this.bus.emit('progressionUpdated', {
+                    key: this.currentKey,
+                    mode: this.currentMode,
+                    mappedChords: this.mappedChords
+                });
+            }
         });
 
         // Controles de Loop
@@ -144,6 +236,9 @@ class ProgressionManager {
                 } else {
                     this.bus.emit('viewChanged', 'editor');
                 }
+                if (targetTab === 'tab-strudel') {
+                    this.bus.emit('requestStrudelSync');
+                }
             });
         });
     }
@@ -151,8 +246,10 @@ class ProgressionManager {
     startLoop() {
         if (this.loopInterval) return;
         this.currentStep = 0;
+        this.lastVoicedNotes = null;
         this.isPlaying = true;
         this.updatePlayButtonUI();
+        this.bus.emit('transportStarted', { source: 'progression' });
 
         const tick = () => {
             if (!this.isPlaying) return;
@@ -182,8 +279,10 @@ class ProgressionManager {
         }
         this.releaseCurrentChord();
         this.currentStep = 0;
+        this.lastVoicedNotes = null;
         this.updatePlayButtonUI();
         this.highlightActiveStep(-1);
+        this.bus.emit('transportStopped', { source: 'progression' });
     }
 
     restartLoopInterval() {
@@ -234,10 +333,10 @@ class ProgressionManager {
         const stepChord = this.mappedChords[stepIndex];
         if (!stepChord || stepChord.chord === '???') return;
 
-        // Obtener las notas MIDI del acorde
-        const notes = this.getChordMidiNotes(stepChord.chord);
+        const prevNotes = this.voiceLeadingEnabled ? this.lastVoicedNotes : null;
+        const notes = this.getChordMidiNotes(stepChord.chord, stepIndex, prevNotes);
+        this.lastVoicedNotes = notes;
 
-        // Disparar las notas en el bus
         this.activeLoopNotes = notes;
         this.activeLoopNotes.forEach(midi => {
             this.bus.emit('noteOn', { midi: midi, velocity: 85 });
@@ -268,7 +367,7 @@ class ProgressionManager {
         }
     }
 
-    getChordMidiNotes(chordName) {
+    getChordMidiNotes(chordName, slotIndex = null, prevNotes = null) {
         // Ej: "C Min", "G Maj", "D Dim", "Am", "F"
         const parts = chordName.split(' ');
         let root = parts[0];
@@ -295,29 +394,97 @@ class ProgressionManager {
         };
 
         const rootPitch = noteMap[root] !== undefined ? noteMap[root] : 0;
-        const baseMidi = 48 + rootPitch;
+        const baseMidi = 60 + rootPitch + ((this.octaveOffset || 0) * 12);
 
-        let intervals = [0, 4, 7];
-        if (type === 'min') intervals = [0, 3, 7];
-        else if (type === 'dim') intervals = [0, 3, 6];
+        const mods = (slotIndex !== null && Array.isArray(this.slotModifiers[slotIndex]) && this.slotModifiers[slotIndex].length > 0)
+            ? this.slotModifiers[slotIndex]
+            : this.activeModifiers;
+        const inv = slotIndex !== null ? (this.slotInversions[slotIndex] || 0) : 0;
 
-        // Añadir una octava inferior para el bajo (sensación estéreo/llena)
-        const notes = intervals.map(val => baseMidi + val);
-        notes.push(baseMidi - 12);
+        let notes = MusicTheory.buildChordNotes(baseMidi, type, mods, inv);
+        if (!mods.includes('-12') && !mods.includes('-24')) {
+            notes.push(baseMidi - 12);
+        }
+        if (this.voiceLeadingEnabled && prevNotes) {
+            notes = MusicTheory.voiceLeadChord(notes, prevNotes);
+        }
 
         return notes;
+    }
+
+    saveCurrentSectionState() {
+        this.sections[this.activeSection] = {
+            numerals: [...this.currentNumerals],
+            slotModifiers: this.slotModifiers.map(m => [...(m || [])]),
+            slotInversions: [...this.slotInversions],
+            name: document.getElementById('prog-name')?.textContent || `Sección ${this.activeSection}`
+        };
+    }
+
+    switchSection(sectionId) {
+        if (sectionId !== 'A' && sectionId !== 'B') return;
+        if (sectionId === this.activeSection) return;
+        this.saveCurrentSectionState();
+        this.activeSection = sectionId;
+        const target = this.sections[sectionId];
+        this.currentNumerals = [...(target.numerals || [])];
+        this.slotModifiers = (target.slotModifiers || []).map(m => [...(m || [])]);
+        this.slotInversions = [...(target.slotInversions || [])];
+        this.selectSlotForEdit(null);
+        document.querySelectorAll('.section-btn').forEach(b => b.classList.toggle('active', b.dataset.section === sectionId));
+        this.bus.emit('sectionChanged', { section: sectionId, copyFromA: false });
+        this.applyCurrentNumerals(target.name || `Sección ${sectionId}`);
+    }
+
+    copyAToB() {
+        this.saveCurrentSectionState();
+        const src = this.sections.A;
+        this.sections.B = {
+            numerals: [...(src.numerals || [])],
+            slotModifiers: (src.slotModifiers || []).map(m => [...(m || [])]),
+            slotInversions: [...(src.slotInversions || [])],
+            name: `${src.name || 'Semilla'} (Var B)`
+        };
+        if (this.activeSection !== 'B') {
+            this.activeSection = 'B';
+            document.querySelectorAll('.section-btn').forEach(b => b.classList.toggle('active', b.dataset.section === 'B'));
+        }
+        const target = this.sections.B;
+        this.currentNumerals = [...target.numerals];
+        this.slotModifiers = target.slotModifiers.map(m => [...m]);
+        this.slotInversions = [...target.slotInversions];
+        this.selectSlotForEdit(null);
+        this.bus.emit('sectionChanged', { section: 'B', copyFromA: true });
+        this.applyCurrentNumerals(target.name);
+    }
+
+    selectSlotForEdit(slotIndex) {
+        if (slotIndex === null || this.selectedSlotIndex === slotIndex || slotIndex >= this.currentNumerals.length) {
+            this.selectedSlotIndex = null;
+            const label = document.getElementById('slot-edit-target');
+            if (label) label.textContent = 'Global';
+            const invSel = document.getElementById('select-inversion');
+            if (invSel) invSel.value = '0';
+            this.bus.emit('syncModifierUI', this.activeModifiers);
+        } else {
+            this.selectedSlotIndex = slotIndex;
+            const chordLabel = this.mappedChords[slotIndex]?.roman || `#${slotIndex + 1}`;
+            const label = document.getElementById('slot-edit-target');
+            if (label) label.textContent = `Slot ${slotIndex + 1} (${chordLabel})`;
+            const invSel = document.getElementById('select-inversion');
+            if (invSel) invSel.value = String(this.slotInversions[slotIndex] || 0);
+            this.bus.emit('syncModifierUI', this.slotModifiers[slotIndex] || []);
+        }
+        this.renderSlots();
     }
 
     refresh(newKey, newMode) {
         this.currentKey = newKey;
         this.currentMode = newMode;
-        
-        // Si el título es "Personalizada (Editada)", mantenemos y transponemos los grados editados.
-        // De lo contrario, cargamos el preset original en la nueva tonalidad.
+
         const progNameEl = document.getElementById('prog-name');
-        const isCustom = progNameEl && progNameEl.textContent === "Personalizada (Editada)";
-        if (isCustom) {
-            this.applyCurrentNumerals("Personalizada (Editada)");
+        if (this.currentNumerals && this.currentNumerals.length > 0) {
+            this.applyCurrentNumerals(progNameEl?.textContent || `Sección ${this.activeSection}`);
         } else {
             this.loadProgression(this.currentPresetKey);
         }
@@ -343,6 +510,28 @@ class ProgressionManager {
         });
     }
 
+    setCaptureArmed(armed) {
+        this.isCaptureArmed = armed;
+        const btn = document.getElementById('btn-capture-chord');
+        if (btn) {
+            btn.classList.toggle('armed', armed);
+            btn.textContent = armed ? '⏺ Esperando acorde...' : '⏺ Capturar acorde';
+        }
+    }
+
+    captureChord(chordName) {
+        if (!chordName) return;
+        const degrees = this.getAvailableDegrees();
+        const matchedRoman = degrees.find(deg => this.getChordNameForDegree(deg) === chordName);
+        const token = matchedRoman || chordName;
+
+        if (this.currentNumerals.length >= 8) {
+            this.currentNumerals.shift();
+        }
+        this.currentNumerals.push(token);
+        this.applyCurrentNumerals('Personalizada (Capturada)');
+    }
+
     loadProgression(presetKey) {
         const preset = this.presets[presetKey];
         if (!preset) return;
@@ -352,55 +541,49 @@ class ProgressionManager {
     }
 
     getAvailableDegrees() {
-        const isMajor = this.currentMode === 'ionian';
-        if (isMajor) {
-            return ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°', 'bII', 'bVII', 'VI', 'iv', 'i', 'III'];
-        } else {
-            return ['i', 'ii°', 'III', 'iv', 'v', 'V', 'VI', 'VII', 'I', 'ii', 'IV', 'bII', 'bVII'];
-        }
+        const modeDef = MusicTheory.MODES[this.currentMode] || MusicTheory.MODES.ionian;
+        return [...modeDef.numerals];
+    }
+
+    getChromaticDegreeGroups() {
+        return [
+            { num: '1',       maj: 'I',    min: 'i',    dim: 'i°' },
+            { num: '2b / 1#', maj: 'bII',  min: 'bii',  dim: 'bii°' },
+            { num: '2',       maj: 'II',   min: 'ii',   dim: 'ii°' },
+            { num: '3b / 2#', maj: 'bIII', min: 'biii', dim: 'biii°' },
+            { num: '3',       maj: 'III',  min: 'iii',  dim: 'iii°' },
+            { num: '4',       maj: 'IV',   min: 'iv',   dim: 'iv°' },
+            { num: '5b / 4#', maj: 'bV',   min: '#iv',  dim: '#iv°' },
+            { num: '5',       maj: 'V',    min: 'v',    dim: 'v°' },
+            { num: '6b / 5#', maj: 'bVI',  min: 'bvi',  dim: 'bvi°' },
+            { num: '6',       maj: 'VI',   min: 'vi',   dim: 'vi°' },
+            { num: '7b / 6#', maj: 'bVII', min: 'bvii', dim: 'bvii°' },
+            { num: '7',       maj: 'VII',  min: 'vii',  dim: 'vii°' }
+        ];
     }
 
     getChordNameForDegree(roman) {
-        const isMajor = this.currentMode === 'ionian';
-        const modeMaps = isMajor ? this.chordScaleMaps.major : this.chordScaleMaps.minor;
-        const keyMap = modeMaps[this.currentKey] || modeMaps['C'];
-
-        let lookupRoman = roman;
-        if (isMajor) {
-            if (roman === 'VI' || roman === 'vi') lookupRoman = 'vi';
-            else if (roman === 'ii' || roman === 'ii°') lookupRoman = 'ii';
-            else if (roman === 'iii') lookupRoman = 'iii';
-            else if (roman === 'I') lookupRoman = 'I';
-            else if (roman === 'IV') lookupRoman = 'IV';
-            else if (roman === 'V') lookupRoman = 'V';
-            else if (roman === 'bVII') lookupRoman = 'bVII';
-            else if (roman === 'bII') lookupRoman = 'bII';
-            else if (roman === 'vii°' || roman === 'vii') lookupRoman = 'vii°';
-        } else {
-            if (roman === 'VI' || roman === 'bVI') lookupRoman = 'VI';
-            else if (roman === 'VII' || roman === 'bVII') lookupRoman = 'VII';
-            else if (roman === 'ii' || roman === 'ii°') lookupRoman = 'ii';
-            else if (roman === 'i' || roman === 'I') lookupRoman = 'i';
-            else if (roman === 'III') lookupRoman = 'III';
-            else if (roman === 'iv') lookupRoman = 'iv';
-            else if (roman === 'v') lookupRoman = 'v';
-            else if (roman === 'V') lookupRoman = 'V';
+        if (typeof roman === 'string' && (roman.includes(' Maj') || roman.includes(' Min') || roman.includes(' Dim') || roman.includes(' Aug'))) {
+            return roman;
         }
-
-        let chordName = keyMap[lookupRoman];
-        if (!chordName) {
-            const fallbackMaps = isMajor ? this.chordScaleMaps.minor : this.chordScaleMaps.major;
-            const fallbackKeyMap = fallbackMaps[this.currentKey] || fallbackMaps['C'];
-            chordName = fallbackKeyMap[lookupRoman] || '???';
-        }
-        return chordName;
+        return MusicTheory.getModalChord(this.currentKey, this.currentMode, roman);
     }
 
     applyCurrentNumerals(title = "Personalizada (Editada)") {
-        const mappedChords = this.currentNumerals.map(roman => {
+        this.currentNumerals.forEach((_, idx) => {
+            if (!Array.isArray(this.slotModifiers[idx])) this.slotModifiers[idx] = [];
+            if (typeof this.slotInversions[idx] !== 'number') this.slotInversions[idx] = 0;
+        });
+        this.slotModifiers.length = this.currentNumerals.length;
+        this.slotInversions.length = this.currentNumerals.length;
+        this.saveCurrentSectionState();
+
+        const mappedChords = this.currentNumerals.map((roman, idx) => {
             return {
                 roman: roman,
-                chord: this.getChordNameForDegree(roman)
+                chord: this.getChordNameForDegree(roman),
+                modifiers: [...(this.slotModifiers[idx] || [])],
+                inversion: this.slotInversions[idx] || 0
             };
         });
 
@@ -438,7 +621,11 @@ class ProgressionManager {
             let isActiveEmpty = i === this.mappedChords.length;
 
             if (isFilled) {
-                box.innerHTML = `<span class="roman">${this.mappedChords[i].roman}</span><span class="chord">${this.mappedChords[i].chord}</span>`;
+                const mods = this.slotModifiers[i] || [];
+                const inv = this.slotInversions[i] || 0;
+                const badgeText = [mods.join(','), inv > 0 ? `${inv}ª` : ''].filter(Boolean).join('·');
+                box.classList.toggle('slot-selected', this.selectedSlotIndex === i);
+                box.innerHTML = `<span class="roman">${this.mappedChords[i].roman}</span><span class="chord">${this.mappedChords[i].chord}</span>${badgeText ? `<span class="slot-mod-badge">${badgeText}</span>` : ''}`;
             } else if (isActiveEmpty) {
                 box.classList.add('empty');
                 box.innerHTML = `<span class="roman">+</span><span class="chord">Añadir</span>`;
@@ -461,15 +648,29 @@ class ProgressionManager {
             defaultOpt.disabled = true;
             select.appendChild(defaultOpt);
 
-            // Obtener grados disponibles y poblar selector
-            const degrees = this.getAvailableDegrees();
-            degrees.forEach(deg => {
+            // 1. Grados diatónicos del modo activo
+            const diatonicGroup = document.createElement('optgroup');
+            diatonicGroup.label = `Modo actual (${this.currentKey} ${this.currentMode})`;
+            this.getAvailableDegrees().forEach(deg => {
                 const opt = document.createElement('option');
                 opt.value = deg;
-                const chordName = this.getChordNameForDegree(deg);
-                opt.textContent = `${deg} (${chordName})`;
-                select.appendChild(opt);
+                opt.textContent = `${deg} · ${this.getChordNameForDegree(deg)}`;
+                diatonicGroup.appendChild(opt);
             });
+            select.appendChild(diatonicGroup);
+
+            // 2. Los 12 grados cromáticos desde 1 (con sus contrapartes b / # y cualidad Maj/Min/Dim)
+            const chromaticGroup = document.createElement('optgroup');
+            chromaticGroup.label = '12 Grados desde la tónica (1–12)';
+            this.getChromaticDegreeGroups().forEach((grp, idx) => {
+                [grp.maj, grp.min, grp.dim].forEach(deg => {
+                    const opt = document.createElement('option');
+                    opt.value = deg;
+                    opt.textContent = `${idx + 1}. [${grp.num}] ${deg} · ${this.getChordNameForDegree(deg)}`;
+                    chromaticGroup.appendChild(opt);
+                });
+            });
+            select.appendChild(chromaticGroup);
 
             // Opción de borrado si el slot está lleno
             if (isFilled) {
@@ -495,6 +696,18 @@ class ProgressionManager {
             });
 
             box.appendChild(select);
+            if (isFilled) {
+                const editBtn = document.createElement('button');
+                editBtn.type = 'button';
+                editBtn.className = `slot-edit-btn ${this.selectedSlotIndex === i ? 'active' : ''}`;
+                editBtn.title = 'Editar tensiones e inversión solo para este acorde';
+                editBtn.textContent = '✎';
+                editBtn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.selectSlotForEdit(i);
+                });
+                box.appendChild(editBtn);
+            }
             slotsContainer.appendChild(box);
         }
     }

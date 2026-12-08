@@ -4,209 +4,302 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Web Harmony Tool</title>
+    <title>Harmony Tool</title>
     <link rel="stylesheet" href="css/style.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
     <link rel="manifest" href="manifest.json">
-    <meta name="theme-color" content="#b89742">
+    <meta name="theme-color" content="#8b7cf6">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 
 <body onload="registerSW()">
     <script src="js/pwa-registration.js"></script>
-    <div class="harmony-app">
-        <main class="main-workspace">
 
-            <!-- SECCIÓN IZQUIERDA (Círculo de Quintas y Piano Roll, con el mismo ancho) -->
-            <div class="left-workspace">
-                <section class="panel circle-panel">
-                    <h2>Círculo de Quintas</h2>
-                    <div id="circle-container"></div>
-                </section>
-
-                <section class="panel keyboard-panel">
-                    <div id="keyboard" class="keyboard-container"></div>
-                </section>
+    <div class="app-shell">
+        <!-- 1. BARRA SUPERIOR (Estado global, Tonalidad/Modo, BPM, Audio, Exportar) -->
+        <header class="topbar">
+            <div class="topbar-group">
+                <span class="brand">HARMONY TOOL</span>
+                <span id="midi-status-badge" class="status-pill" title="Estado del controlador MIDI (Web MIDI)">○ Sin controlador</span>
             </div>
 
-            <!-- SECCIÓN DERECHA (Área de Edición de Progresiones, Tocador Tonnetz y Editor de Acordes) -->
-            <div class="right-workspace">
-                <section class="panel edit-play-panel">
-                    <!-- Cabecera de la Progresión Activa (Siempre visible) -->
-                    <div class="active-progression-header">
-                        <h2>Progresión Activa</h2>
-                        <div class="progression-top-bar" id="progression-slots"></div>
+            <div class="topbar-group">
+                <span class="field-label">Tonalidad</span>
+                <select id="select-key" class="ctrl-select key-pill" title="Tónica (1) de tu canción">
+                    <option value="C">C</option>
+                    <option value="Db">Db / C#</option>
+                    <option value="D">D</option>
+                    <option value="Eb">Eb</option>
+                    <option value="E">E</option>
+                    <option value="F">F</option>
+                    <option value="F#/Gb">F# / Gb</option>
+                    <option value="G">G</option>
+                    <option value="Ab">Ab</option>
+                    <option value="A">A</option>
+                    <option value="Bb">Bb</option>
+                    <option value="B">B</option>
+                </select>
+                <select id="select-mode" class="ctrl-select" title="Modo griego de la escala actual">
+                    <option value="ionian">Jónico (Mayor)</option>
+                    <option value="dorian">Dórico</option>
+                    <option value="phrygian">Frigio</option>
+                    <option value="lydian">Lidio</option>
+                    <option value="mixolydian">Mixolidio</option>
+                    <option value="aeolian">Eólico (Menor)</option>
+                    <option value="locrian">Locrio</option>
+                </select>
 
-                        <div class="loop-control-bar">
-                            <button id="btn-toggle-loop" class="btn">▶️ REPRODUCIR LOOP</button>
-                            <button id="btn-clear-progression" class="btn btn-clear">🧹 LIMPIAR</button>
-                            <div class="bpm-selector">
-                                <span>Tempo (BPM):</span>
-                                <input type="range" id="loop-bpm" min="40" max="200" value="90">
-                                <span id="bpm-val">90</span>
-                            </div>
-                        </div>
-
-                        <div class="progression-info-display">
-                            <h3 id="prog-name">Selecciona una progresión</h3>
-                            <p id="prog-roman" class="roman-text">-</p>
-                            <p id="prog-chords" class="chord-text">-</p>
-                        </div>
-                    </div>
-
-                    <!-- Barra de Pestañas (Switch entre secciones) -->
-                    <div class="right-tabs">
-                        <button class="btn tab-btn active" data-tab="tab-editor">🎹 Editor de Acordes</button>
-                        <button class="btn tab-btn" data-tab="tab-tonnetz">📐 Tonnetz Isomórfico</button>
-                        <button class="btn tab-btn" data-tab="tab-progressions">🎼 Lista de Progresiones</button>
-                        <button class="btn tab-btn" data-tab="tab-circular">🔄 Ritmo Circular</button>
-                        <button class="btn tab-btn" data-tab="tab-strudel">🍩 Strudel</button>
-                    </div>
-
-                    <!-- Contenido de las Pestañas -->
-                    <div class="tab-contents">
-                        <!-- Pestaña 1: Editor de Acordes -->
-                        <div id="tab-editor" class="tab-content active">
-                            <div class="synth-selector-container">
-                                <div class="selector-row">
-                                    <span>Tipo de Onda:</span>
-                                    <select id="select-synth-type" class="btn">
-                                        <option value="sine">Flat / Sine (Suave)</option>
-                                        <option value="square">Squared (Cuadrada)</option>
-                                        <option value="triangle">Triangle (Triangular)</option>
-                                        <option value="sawtooth">Sawtooth (Sierra)</option>
-                                        <option value="white">Noise (Ruido)</option>
-                                        <option value="pink">Pink Noise (Ruido Rosa)</option>
-                                        <option value="brown">Brown Noise (Ruido Marrón)</option>
-                                    </select>
-                                </div>
-
-                                <div class="selector-row">
-                                    <span>Modo Teclado PC:</span>
-                                    <select id="select-kbd-mode" class="btn">
-                                        <option value="piano">Piano Roll (A-W-S-D...)</option>
-                                        <option value="tonnetz">Isomórfico Tonnetz (1-Q-A-Z...)</option>
-                                    </select>
-                                </div>
-
-                                <div class="selector-row">
-                                    <span>Estado de Audio:</span>
-                                    <button id="btn-toggle-audio" class="btn">AUDIO: ON</button>
-                                </div>
-                            </div>
-
-                            <div class="grid-5 utility-row">
-                                <button class="btn sq utility">Create<br>Clip</button>
-                                <button class="btn sq utility">Name<br>Clip</button>
-                                <button class="btn sq utility" id="btn-reset">Reset</button>
-                                <button class="btn sq utility">Force<br>Min7</button>
-                                <button class="btn sq utility toggleable" id="btn-multi-select">Multi<br>Select</button>
-                            </div>
-
-                            <div class="grid-5 extension-matrix" id="extension-matrix">
-                                <button class="btn sq ext" data-type="add" data-value="6">6</button>
-                                <button class="btn sq ext" data-type="add" data-value="7">7</button>
-                                <button class="btn sq ext" data-type="add" data-value="7#9">7#9</button>
-                                <button class="btn sq ext" data-type="add" data-value="9">9</button>
-                                <button class="btn sq ext" data-type="add" data-value="b9">b9</button>
-
-                                <button class="btn sq ext" data-type="add" data-value="#9">#9</button>
-                                <button class="btn sq ext" data-type="add" data-value="11">11</button>
-                                <button class="btn sq ext" data-type="add" data-value="#11">#11</button>
-                                <button class="btn sq ext" data-type="add" data-value="13">13</button>
-                                <button class="btn sq ext" data-type="add" data-value="b13">b13</button>
-
-                                <button class="btn sq ext" data-type="mod" data-value="maj7">Maj<br>7</button>
-                                <button class="btn sq ext" data-type="mod" data-value="maj9">Maj<br>9</button>
-                                <button class="btn sq ext" data-type="mod" data-value="maj11">Maj<br>11</button>
-                                <button class="btn sq ext" data-type="mod" data-value="maj13">Maj<br>13</button>
-                                <button class="btn sq ext" data-type="mod" data-value="aug">Aug</button>
-
-                                <button class="btn sq ext" data-type="add" data-value="add9">Add<br>9</button>
-                                <button class="btn sq ext" data-type="add" data-value="add11">Add<br>11</button>
-                                <button class="btn sq ext" data-type="add" data-value="add13">Add<br>13</button>
-                                <button class="btn sq ext" data-type="sus" data-value="sus4">Sus4</button>
-                                <button class="btn sq ext" data-type="sus" data-value="sus2">Sus2</button>
-
-                                <button class="btn sq ext" data-type="mod" data-value="dim">Dim</button>
-                                <button class="btn sq ext" data-type="mod" data-value="dim7">Dim7</button>
-                                <button class="btn sq ext" data-type="mod" data-value="halfDim">Half<br>Dim</button>
-                                <button class="btn sq ext" data-type="root" data-value="-12">Root<br>-12</button>
-                                <button class="btn sq ext" data-type="root" data-value="-24">Root<br>-24</button>
-                            </div>
-                        </div>
-
-                        <!-- Pestaña 2: Tonnetz Isomórfico -->
-                        <div id="tab-tonnetz" class="tab-content hidden">
-                            <div id="tonnetz-canvas"></div>
-                        </div>
-
-                        <!-- Pestaña 3: Lista de Progresiones -->
-                        <div id="tab-progressions" class="tab-content hidden">
-                            <div class="preset-list" id="preset-list"></div>
-                        </div>
-
-                        <div id="tab-circular" class="tab-content hidden">
-                            <div id="circular-sequencer"
-                                style="width:100%; height: 420px; display:flex; flex-direction:column;"></div>
-                            <div style="padding: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                                <button id="btn-toggle-circular" class="btn">▶️ REPRODUCIR</button>
-
-                                <select id="circular-steps"
-                                    style="background: #121214; color: #fff; border: 1px solid #b89742; border-radius: 4px; padding: 4px;">
-                                    <option value="4">4 Pasos</option>
-                                    <option value="8">8 Pasos</option>
-                                    <option value="16">16 Pasos</option>
-                                    <option value="32" selected>32 Pasos</option>
-                                </select>
-
-                                <input type="range" id="circular-bpm" min="40" max="200" value="90">
-                                <span id="circular-bpm-val">90</span>
-                            </div>
-                        </div>
-
-                        <!-- Pestaña 4: Strudel -->
-                        <div id="tab-strudel" class="tab-content hidden">
-                            <div id="strudel-container" style="width:100%; display:flex; flex-direction:column;"></div>
-                        </div>
-                    </div>
-                </section>
+                <div class="bpm-group">
+                    <span class="field-label">BPM</span>
+                    <input type="range" id="loop-bpm" min="40" max="200" value="90">
+                    <span id="bpm-val" class="mono-val">90</span>
+                </div>
             </div>
 
+            <div class="topbar-group">
+                <button id="btn-session-timer" class="btn timer-pill" title="Rutina de 35 min (clic: iniciar/pausar · doble clic: reiniciar)">⏱️ 35:00 · Prep</button>
+                <button id="btn-undo" class="btn" title="Deshacer último cambio (Ctrl+Z)" disabled>↶ Deshacer</button>
+                <button id="btn-toggle-audio" class="btn btn-primary" title="Activar o silenciar el motor de audio">AUDIO: ON</button>
+                <button id="btn-panic" class="btn btn-danger" title="Silenciar todas las notas activas (Esc)">🔇 Silenciar</button>
+                <button id="btn-export-midi" class="btn" title="Exportar progresión a MIDI (.mid) para REAPER">🎹 MIDI</button>
+                <button id="btn-export-json" class="btn" title="Guardar sesión en .json">💾 JSON</button>
+                <button id="btn-import-json" class="btn" title="Cargar sesión desde .json">📂</button>
+                <input type="file" id="import-session-file" accept=".json" hidden>
+            </div>
+        </header>
+
+        <!-- 2. ESPACIO PRINCIPAL (Lienzo Central + Inspector Lateral) -->
+        <main class="workspace-main">
+            <!-- LIENZO CENTRAL -->
+            <section class="stage-column">
+                <!-- Progresión Activa -->
+                <div class="progression-strip">
+                    <div class="progression-meta">
+                        <div class="prog-titles">
+                            <strong id="prog-name">Selecciona una progresión</strong>
+                            <span id="prog-roman" class="mono-accent">-</span>
+                            <span id="prog-chords" class="mono-muted">-</span>
+                        </div>
+                        <div class="prog-actions">
+                            <div class="section-switch" title="Alternar entre Semilla A y Variación B">
+                                <button type="button" class="btn btn-xs section-btn active" data-section="A">A</button>
+                                <button type="button" class="btn btn-xs section-btn" data-section="B">B</button>
+                                <button type="button" id="btn-copy-a-to-b" class="btn btn-xs" title="Duplicar Sección A en B">A→B</button>
+                            </div>
+                            <button id="btn-voice-leading" class="btn" title="Encadenar voces cercanas automáticamente entre acordes">🪄 Voice Leading</button>
+                            <button id="btn-toggle-loop" class="btn" title="Reproducir o detener el loop">▶️ REPRODUCIR LOOP</button>
+                            <button id="btn-capture-chord" class="btn btn-capture" title="Toca un acorde en tu SMK25/teclado y agrégalo a la progresión">⏺ Capturar acorde</button>
+                            <button id="btn-clear-progression" class="btn" title="Limpiar progresión">🧹 Limpiar</button>
+                        </div>
+                    </div>
+                    <div class="progression-top-bar" id="progression-slots"></div>
+                </div>
+
+                <!-- Switch de Lienzo Visual Único -->
+                <div class="stage-tabs">
+                    <button class="btn tab-btn active" data-tab="tab-circle">⭕ Armonía (Círculo)</button>
+                    <button class="btn tab-btn" data-tab="tab-drums">🥁 Ritmo (Caja + Acordes)</button>
+                    <button class="btn tab-btn" data-tab="tab-tonnetz">📐 Melodía (Tonnetz)</button>
+                    <button class="btn tab-btn" data-tab="tab-progressions">🎼 Presets</button>
+                    <button class="btn tab-btn" data-tab="tab-strudel">🍩 Strudel</button>
+                </div>
+
+                <div class="stage-viewport">
+                    <div id="tab-circle" class="tab-content active">
+                        <p class="stage-hint">Haz clic en un acorde para escucharlo y fijar la tonalidad. Los nodos iluminados pertenecen a la progresión.</p>
+                        <div id="circle-container"></div>
+                    </div>
+
+                    <div id="tab-tonnetz" class="tab-content hidden">
+                        <p class="stage-hint">Cada triángulo es una tríada. Los vecinos cambian de acorde moviendo una sola nota. En dorado: notas de tu progresión.</p>
+                        <div id="tonnetz-canvas"></div>
+                    </div>
+
+                    <div id="tab-progressions" class="tab-content hidden">
+                        <div class="preset-list" id="preset-list"></div>
+                    </div>
+
+                    <div id="tab-strudel" class="tab-content hidden">
+                        <div id="strudel-container"></div>
+                    </div>
+
+                    <div id="tab-drums" class="tab-content hidden">
+                        <div id="drum-machine-container"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- INSPECTOR LATERAL (Sonido + Presets Rápidos + Tensiones) -->
+            <aside class="inspector-sidebar">
+                <div class="inspector-card">
+                    <h3>Presets de Boceto</h3>
+                    <div class="sound-presets-grid">
+                        <button type="button" class="btn sound-preset-btn" data-sound="catedral">🏛️ Pad Catedral</button>
+                        <button type="button" class="btn sound-preset-btn" data-sound="pluck">❄️ Pluck Frío</button>
+                        <button type="button" class="btn sound-preset-btn" data-sound="sub">🌑 Bajo Sub</button>
+                        <button type="button" class="btn sound-preset-btn" data-sound="polvo">🌫️ Textura Polvo</button>
+                    </div>
+                </div>
+
+                <div class="inspector-card">
+                    <h3>Timbre y Envolvente</h3>
+                    <div class="control-pair">
+                        <span>Onda</span>
+                        <select id="select-synth-type" class="ctrl-select">
+                            <option value="sine">Sine (Suave)</option>
+                            <option value="triangle">Triangle (Cálida)</option>
+                            <option value="sawtooth">Sawtooth (Rica)</option>
+                            <option value="square">Square (Hueca)</option>
+                            <option value="white">White Noise</option>
+                            <option value="pink">Pink Noise</option>
+                            <option value="brown">Brown Noise</option>
+                        </select>
+                    </div>
+                    <div class="control-pair">
+                        <span>Teclado PC</span>
+                        <select id="select-kbd-mode" class="ctrl-select">
+                            <option value="scale">Escala Activa (A–K)</option>
+                            <option value="piano">Piano (A-W-S-D...)</option>
+                            <option value="tonnetz">Tonnetz (1-Q-A-Z...)</option>
+                        </select>
+                    </div>
+
+                    <div class="synth-params-grid">
+                        <label class="param-control" title="Entrada de la nota">
+                            <span>Attack <em id="synth-attack-val">0.02s</em></span>
+                            <input type="range" id="synth-attack" min="0.005" max="1.5" step="0.005" value="0.02">
+                        </label>
+                        <label class="param-control" title="Caída al nivel de sustain">
+                            <span>Decay <em id="synth-decay-val">0.10s</em></span>
+                            <input type="range" id="synth-decay" min="0.01" max="1.5" step="0.01" value="0.1">
+                        </label>
+                        <label class="param-control" title="Nivel sostenido">
+                            <span>Sustain <em id="synth-sustain-val">0.30</em></span>
+                            <input type="range" id="synth-sustain" min="0" max="1" step="0.01" value="0.3">
+                        </label>
+                        <label class="param-control" title="Cola al soltar la nota">
+                            <span>Release <em id="synth-release-val">0.80s</em></span>
+                            <input type="range" id="synth-release" min="0.02" max="4" step="0.02" value="0.8">
+                        </label>
+                        <label class="param-control" title="Brillo / corte pasa-bajos">
+                            <span>Cutoff <em id="synth-cutoff-val">4000 Hz</em></span>
+                            <input type="range" id="synth-cutoff" min="150" max="12000" step="50" value="4000">
+                        </label>
+                        <label class="param-control" title="Resonancia del filtro">
+                            <span>Resonance <em id="synth-q-val">1.0</em></span>
+                            <input type="range" id="synth-q" min="0.5" max="12" step="0.1" value="1">
+                        </label>
+                        <label class="param-control" title="Espacio / cola de catedral">
+                            <span>Reverb <em id="synth-reverb-val">20%</em></span>
+                            <input type="range" id="synth-reverb" min="0" max="0.85" step="0.01" value="0.2">
+                        </label>
+                        <label class="param-control" title="Eco rítmico (corchea con puntillo)">
+                            <span>Delay <em id="synth-delay-val">10%</em></span>
+                            <input type="range" id="synth-delay" min="0" max="0.7" step="0.01" value="0.1">
+                        </label>
+                    </div>
+                </div>
+
+                <div class="inspector-card">
+                    <div class="card-head-row">
+                        <h3>Tensiones · <span id="slot-edit-target" class="slot-target-pill">Global</span></h3>
+                        <div class="utility-bar">
+                            <select id="select-inversion" class="ctrl-select ctrl-xs" title="Inversión del acorde seleccionado">
+                                <option value="0">Fund.</option>
+                                <option value="1">1ª Inv</option>
+                                <option value="2">2ª Inv</option>
+                            </select>
+                            <button class="btn btn-xs" id="btn-reset" title="Limpiar tensiones">↺</button>
+                            <button class="btn btn-xs toggleable" id="btn-multi-select" title="Combinar varias tensiones">⊕ Multi</button>
+                        </div>
+                    </div>
+                    <div class="grid-5 extension-matrix" id="extension-matrix">
+                        <button class="btn sq ext" data-type="add" data-value="6">6</button>
+                        <button class="btn sq ext" data-type="add" data-value="7">7</button>
+                        <button class="btn sq ext" data-type="add" data-value="7#9">7#9</button>
+                        <button class="btn sq ext" data-type="add" data-value="9">9</button>
+                        <button class="btn sq ext" data-type="add" data-value="b9">b9</button>
+
+                        <button class="btn sq ext" data-type="add" data-value="#9">#9</button>
+                        <button class="btn sq ext" data-type="add" data-value="11">11</button>
+                        <button class="btn sq ext" data-type="add" data-value="#11">#11</button>
+                        <button class="btn sq ext" data-type="add" data-value="13">13</button>
+                        <button class="btn sq ext" data-type="add" data-value="b13">b13</button>
+
+                        <button class="btn sq ext" data-type="mod" data-value="maj7">Maj7</button>
+                        <button class="btn sq ext" data-type="mod" data-value="maj9">Maj9</button>
+                        <button class="btn sq ext" data-type="mod" data-value="maj11">Maj11</button>
+                        <button class="btn sq ext" data-type="mod" data-value="maj13">Maj13</button>
+                        <button class="btn sq ext" data-type="mod" data-value="aug">Aug</button>
+
+                        <button class="btn sq ext" data-type="add" data-value="add9">Add9</button>
+                        <button class="btn sq ext" data-type="add" data-value="add11">Add11</button>
+                        <button class="btn sq ext" data-type="add" data-value="add13">Add13</button>
+                        <button class="btn sq ext" data-type="sus" data-value="sus4">Sus4</button>
+                        <button class="btn sq ext" data-type="sus" data-value="sus2">Sus2</button>
+
+                        <button class="btn sq ext" data-type="mod" data-value="dim">Dim</button>
+                        <button class="btn sq ext" data-type="mod" data-value="dim7">Dim7</button>
+                        <button class="btn sq ext" data-type="mod" data-value="halfDim">ø7</button>
+                        <button class="btn sq ext" data-type="root" data-value="-12">-12</button>
+                        <button class="btn sq ext" data-type="root" data-value="-24">-24</button>
+                    </div>
+                </div>
+            </aside>
         </main>
 
-        <script>
-            const progressionPresets = [
-                { id: 'popClassic1', label: 'I, V, vi, IV (Pop Classic 1)' },
-                { id: 'popClassic2', label: 'vi, IV, I, V (Pop Classic 2)' },
-                { id: 'popBallad50s', label: 'I, vi, IV, V (50s Progression)' },
-                { id: 'rockBallad', label: 'Rock Ballad Turnaround' },
-                { id: 'cinematicSuspense', label: 'Cinematic Suspense (i, bVI)' },
-                { id: 'epicHeroic', label: 'Epic Heroic (I, bVII, IV)' },
-                { id: 'jazzStandard', label: 'ii, V, I (Jazz Standard)' },
-                { id: 'jazzMinor', label: 'iiø, V7, i (Minor ii-V-I)' },
-                { id: 'neoSoul', label: 'Neo-Soul Movement (iii, VI, ii, V)' },
-                { id: 'pachelbel', label: 'Pachelbel\'s Canon' },
-                { id: 'andalusianCadence', label: 'Andalusian Cadence' },
-                { id: 'tritoneSub', label: 'Jazz Tritone Sub (ii, bII7, I)' }
-            ];
-
-            const presetListEl = document.getElementById('preset-list');
-            progressionPresets.forEach(preset => {
-                const button = document.createElement('button');
-                button.type = 'button';
-                button.className = 'btn wide preset-btn';
-                button.dataset.preset = preset.id;
-                button.textContent = preset.label;
-                presetListEl.appendChild(button);
-            });
-        </script>
+        <!-- 3. DOCK INFERIOR (Monitor de Acorde en Vivo + Piano de Ancho Completo) -->
+        <footer class="keyboard-dock">
+            <div class="dock-monitor">
+                <span class="field-label">ACORDE EN VIVO</span>
+                <div id="live-chord-readout" class="live-chord">—</div>
+                <div class="octave-controls">
+                    <button id="btn-oct-down" class="btn btn-xs" title="Bajar 1 octava">Oct -</button>
+                    <span id="octave-label">C3–B5</span>
+                    <button id="btn-oct-up" class="btn btn-xs" title="Subir 1 octava">Oct +</button>
+                </div>
+            </div>
+            <div id="keyboard" class="keyboard-container"></div>
+        </footer>
     </div>
-    <script src="https://unpkg.com/@strudel/web@1.0.3"></script>
+
+    <script>
+        const progressionPresets = [
+            { id: 'cathedralDrift', label: '🏛️ Catedral Fría / Etérea (i, bVI, bIII, bVII)' },
+            { id: 'warmRefuge', label: '🕯️ Refugio Íntimo (i, iv, bVI, v)' },
+            { id: 'nostalgicMemory', label: '🌫️ Memoria Nostálgica (i, bVII, bVI, iv)' },
+            { id: 'tensionBreak', label: '⚡ Tensión y Quiebre (i, bII, bVI, V)' },
+            { id: 'dorianPulse', label: '💜 Pulso Dórico Nocturno (i, IV, bIII, bVII)' },
+            { id: 'drivingReturn', label: '🚀 Impulso y Regreso (bVI, bVII, i, bIII)' },
+            { id: 'popClassic1', label: 'I, V, vi, IV (Pop Classic 1)' },
+            { id: 'popClassic2', label: 'vi, IV, I, V (Pop Classic 2)' },
+            { id: 'popBallad50s', label: 'I, vi, IV, V (50s Progression)' },
+            { id: 'rockBallad', label: 'Rock Ballad Turnaround' },
+            { id: 'cinematicSuspense', label: 'Cinematic Suspense (i, bVI)' },
+            { id: 'epicHeroic', label: 'Epic Heroic (I, bVII, IV)' },
+            { id: 'jazzStandard', label: 'ii, V, I (Jazz Standard)' },
+            { id: 'jazzMinor', label: 'iiø, V7, i (Minor ii-V-I)' },
+            { id: 'neoSoul', label: 'Neo-Soul Movement (iii, VI, ii, V)' },
+            { id: 'pachelbel', label: "Pachelbel's Canon" },
+            { id: 'andalusianCadence', label: 'Andalusian Cadence' },
+            { id: 'tritoneSub', label: 'Jazz Tritone Sub (ii, bII7, I)' }
+        ];
+
+        const presetListEl = document.getElementById('preset-list');
+        progressionPresets.forEach(preset => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn wide preset-btn';
+            button.dataset.preset = preset.id;
+            button.textContent = preset.label;
+            presetListEl.appendChild(button);
+        });
+    </script>
+
     <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
     <script src="https://d3js.org/d3.v7.min.js"></script>
     <script src="js/core/EventBus.js"></script>
+    <script src="js/storage.js"></script>
     <script src="js/core/MusicTheory.js"></script>
     <script src="js/core/MidiManager.js"></script>
     <script src="js/core/SoundEngine.js"></script>
@@ -215,8 +308,9 @@
     <script src="js/components/ModifierEditor.js"></script>
     <script src="js/components/InteractiveTonnetz.js"></script>
     <script src="js/components/Keyboard.js"></script>
-    <script src="js/components/CircularSequencer.js"></script>
     <script src="js/core/StrudelLiveCoder.js"></script>
+    <script src="js/core/DrumMachine.js"></script>
+    <script src="js/core/SessionExporter.js"></script>
     <script src="js/main.js"></script>
 </body>
 

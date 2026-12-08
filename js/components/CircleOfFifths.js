@@ -14,6 +14,7 @@ class CircleOfFifths {
         };
 
         this.activeModifiers = [];
+        this.octaveOffset = 0;
         this.playingNotes = new Set(); // El verdadero seguro de vida contra notas colgadas
 
         this.setupListeners();
@@ -53,6 +54,9 @@ class CircleOfFifths {
         this.bus.on('modifiersUpdated', (mods) => {
             this.activeModifiers = mods;
         });
+        this.bus.on('octaveChanged', (offset) => {
+            this.octaveOffset = offset || 0;
+        });
 
         // DESACTIVADO TEMPORALMENTE para evitar que el análisis externo apague las notas
         /* 
@@ -86,6 +90,18 @@ class CircleOfFifths {
         */
 
         this.bus.on('chordCleared', () => this.releaseAllNotes());
+        this.bus.on('panic', () => this.releaseAllNotes());
+
+        window.addEventListener('mouseup', () => {
+            if (this.playingNotes.size > 0) {
+                this.releaseAllNotes();
+            }
+            this.isInteracting = false;
+        });
+        window.addEventListener('blur', () => {
+            this.releaseAllNotes();
+            this.isInteracting = false;
+        });
     }
 
     releaseAllNotes() {
@@ -169,14 +185,16 @@ class CircleOfFifths {
 
         const releaseAction = (e) => {
             if (e) e.preventDefault();
-            // Eliminamos COMPLETAMENTE cualquier llamada a releaseAllNotes aquí
-            this.isInteracting = false; // BLOQUEO DESACTIVADO
+            this.releaseAllNotes();
+            this.isInteracting = false;
         };
 
         // Eventos unificados
         btn.addEventListener('mousedown', playAction);
         btn.addEventListener('mouseup', releaseAction);
-        // Eliminamos mouseleave para evitar apagados accidentales al mover el ratón
+        btn.addEventListener('mouseleave', () => {
+            if (this.isInteracting) releaseAction();
+        });
         btn.addEventListener('touchstart', playAction, { passive: false });
         btn.addEventListener('touchend', releaseAction, { passive: false });
 
@@ -196,38 +214,9 @@ class CircleOfFifths {
         };
 
         const rootPitch = noteMap[rootName] ?? 0;
-        const baseMidi = 48 + rootPitch;
+        const baseMidi = 60 + rootPitch + ((this.octaveOffset || 0) * 12);
 
-        let isSus4 = this.activeModifiers.includes('sus4');
-        let isSus2 = this.activeModifiers.includes('sus2');
-        let isAug = this.activeModifiers.includes('aug') || this.activeModifiers.includes('#5');
-        let isDim = this.activeModifiers.includes('dim') || this.activeModifiers.includes('b5') || type === 'dim';
-
-        let third = (type === 'min' || type === 'dim') ? 3 : 4;
-        if (isSus4) third = 5;
-        if (isSus2) third = 2;
-
-        let fifth = 7;
-        if (isAug) fifth = 8;
-        if (isDim) fifth = 6;
-
-        let intervals = [0, third, fifth];
-
-        // Mapeo directo de modificadores a intervalos
-        const modMap = {
-            '6': [9], '7': [10], 'maj7': [11], '9': [14], 'add9': [14],
-            'maj9': [11, 14], 'b9': [13], '#9': [10, 15], '7#9': [10, 15],
-            '11': [17], 'add11': [17], 'maj11': [11, 17], '#11': [18],
-            '13': [21], 'add13': [21], 'maj13': [11, 21], 'b13': [20],
-            'dim7': [9], 'halfDim': [10], '-12': [-12], '-24': [-24]
-        };
-
-        this.activeModifiers.forEach(mod => {
-            if (modMap[mod]) intervals.push(...modMap[mod]);
-        });
-
-        const uniqueIntervals = Array.from(new Set(intervals)).sort((a, b) => a - b);
-        return uniqueIntervals.map(interval => baseMidi + interval);
+        return MusicTheory.buildChordNotes(baseMidi, type, this.activeModifiers);
     }
 
     highlightKeyGroup(tonicIndex, mode = 'ionian') {

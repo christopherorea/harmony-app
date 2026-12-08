@@ -8,6 +8,7 @@ class StrudelLiveCoder {
         // Estado de grabación
         this.isRecording = false;
         this.recordedNotes = [];
+        this.env = {};
 
         this.initDOM();
         this.attachEvents();
@@ -17,74 +18,66 @@ class StrudelLiveCoder {
         if (!this.container) return;
 
         this.container.innerHTML = `
-            <div style="background: #121214; border: 1px solid #b89742; padding: 15px; border-radius: 8px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
-                    <h3 style="margin: 0; color: #fff; font-size: 14px;">Strudel Live Coding</h3>
+            <div class="strudel-card">
+                <div class="strudel-header">
                     <div>
-                        <button id="btn-strudel-rec" style="background: #222; color: #ff4f4f; border: 1px solid #ff4f4f; padding: 4px 8px; cursor: pointer; border-radius: 4px; margin-right: 10px;">
-                            🔴 REC NOTAS
-                        </button>
-                        <button id="btn-strudel-play" style="background: #222; color: #4fa8ff; border: 1px solid #4fa8ff; padding: 4px 8px; cursor: pointer; border-radius: 4px;">
-                            ▶️ EVALUAR (Ctrl+Enter)
-                        </button>
-                        <button id="btn-strudel-stop" style="background: #222; color: #ff4f4f; border: 1px solid #ff4f4f; padding: 4px 8px; cursor: pointer; border-radius: 4px; margin-left: 5px;">
-                            🛑 DETENER
-                        </button>
+                        <h3 class="strudel-title">Strudel Live Coding</h3>
+                        <p class="strudel-subtitle">Experimenta patrones rítmicos o graba notas desde tu teclado / SMK25.</p>
+                    </div>
+                    <div class="strudel-actions">
+                        <button id="btn-strudel-sync" class="btn" title="Generar código Strudel 1:1 con tu progresión, caja de ritmos y timbre actuales">🔄 Sincronizar 1:1</button>
+                        <button id="btn-strudel-rec" class="btn btn-strudel-rec" title="Grabar notas tocadas y convertirlas a Strudel">🔴 Grabar notas</button>
+                        <button id="btn-strudel-play" class="btn btn-primary" title="Evaluar patrón (Ctrl+Enter)">▶️ Evaluar</button>
+                        <button id="btn-strudel-stop" class="btn btn-danger" title="Detener Strudel">⏹️ Detener</button>
                     </div>
                 </div>
-                <textarea id="strudel-editor" style="width: 100%; height: 120px; background: #000; color: #4fa8ff; font-family: monospace; border: none; padding: 10px; resize: vertical; box-sizing: border-box;">
-                // Polirritmo por defecto
-                setcpm(30); // Tu velocidad perfecta de Dembow arrastrado
+                <textarea id="strudel-editor" class="strudel-editor" spellcheck="false">// Polirritmo base (Ctrl+Enter para evaluar)
+setcpm(30);
 
-                stack(
-                // 1. EL KICK: Rompe el bucle haciendo un corte total (silencio) en los compases 4, 7 y 8
-                note("c1 ~ ~ ~ c1 ~ ~ ~ c1 ~ ~ ~ c1 ~ ~ ~")
-                    .s("sine")
-                    .mask("<1 1 1 0 1 1 0 0>") 
-                    .decay(0.04).release(0.1)
-                    .gain(1.4),
+stack(
+  // 1. Kick con cortes en compases 4, 7 y 8
+  note("c1 ~ ~ ~ c1 ~ ~ ~ c1 ~ ~ ~ c1 ~ ~ ~")
+    .s("sine")
+    .mask("<1 1 1 0 1 1 0 0>")
+    .decay(0.04).release(0.1)
+    .gain(1.2),
 
-                // 2. EL SNARE: Sigue los mismos cortes de la batería para cambiar el flujo
-                note("~ ~ ~ g4 ~ ~ g4 ~ ~ ~ ~ g4 ~ ~ g4 ~")
-                    .s("square")
-                    .mask("<1 1 1 0 1 1 0 0>") 
-                    .decay(0.005).release(0.05)
-                    .cutoff(900)
-                    .gain(1.3),
+  // 2. Snare
+  note("~ ~ ~ g4 ~ ~ g4 ~ ~ ~ ~ g4 ~ ~ g4 ~")
+    .s("square")
+    .mask("<1 1 1 0 1 1 0 0>")
+    .decay(0.005).release(0.05)
+    .cutoff(900)
+    .gain(1.1),
 
-                // 3. EL BAJO: En la primera mitad es sutil; en la segunda se activa con las notas de Despacito
-                note("b1 ~ ~ ~ g1 ~ ~ ~ d1 ~ ~ ~ a1 ~ ~ ~") 
-                    // Compases 1 al 4: Se queda fijo y apagado. Compases 5 al 8: Activa los tonos reales
-                    .layer(x => x.slow(8).transpose("<0 0 0 0 0 0 0 0>")) // Mantiene la raíz exacta en el coro
-                    .s("sine")
-                    .decay(0.15).release(0.2)
-                    .cutoff(140)
-                    .gain(1.3),
+  // 3. Bajo
+  note("b1 ~ ~ ~ g1 ~ ~ ~ d1 ~ ~ ~ a1 ~ ~ ~")
+    .s("sine")
+    .decay(0.15).release(0.2)
+    .cutoff(140)
+    .gain(1.2),
 
-                // 4. LOS HI-HATS: Se duplican en la segunda mitad para subir la energía del coro
-                note("c6 c6 c6 c6 c6 c6 c6 c6 c6 c6 c6 c6 c6 c6 c6 c6")
-                    .s("saw")
-                    // Compases 1 al 4: Velocidad normal. Compases 5 al 8: Van al doble de rápido (.fast(2))
-                    .layer(x => x.slow(8).fast("<1 1 1 1 2 2 2 2>"))
-                    .decay(0.002).release(0.015)
-                    .cutoff(4500)
-                    .gain(0.4)
-                    .pan(sine.slow(4).range(-0.5, 0.5)),
+  // 4. Hi-hats
+  note("c6*16")
+    .s("saw")
+    .layer(x => x.slow(8).fast("<1 1 1 1 2 2 2 2>"))
+    .decay(0.002).release(0.015)
+    .cutoff(4500)
+    .gain(0.35)
+    .pan(sine.slow(4).range(-0.5, 0.5)),
 
-                // 5. LA MELODÍA: ¡El truco para que no sea cíclica! 
-                note("f#3 ~ e3 ~ d3 ~ c#3 ~ f#3 ~ e3 ~ d3 ~ c#3 ~") 
-                    .s("saw")
-                    // Compases 1 al 4: Transpone la melodía muy abajo (-12 octava) para que actúe como un fondo misterioso
-                    // Compases 5 al 8: Regresa a su tono normal (0) brillando al frente como el coro real
-                    .layer(x => x.slow(8).transpose("<-12 -12 -12 -12 0 0 0 0>"))
-                    .decay(0.08).release(0.15)
-                    .cutoff(1400) 
-                    .delay(0.4).delaytime(0.25).delayfeedback(0.4) 
-                    .gain(0.65)
-                )
-
-                </textarea>
-                <p style="font-size: 11px; color: #888; margin-top: 5px;">Escribe tu patrón y presiona Evaluar.</p>
+  // 5. Melodía con delay
+  note("f#3 ~ e3 ~ d3 ~ c#3 ~ f#3 ~ e3 ~ d3 ~ c#3 ~")
+    .s("saw")
+    .layer(x => x.slow(8).transpose("<-12 -12 -12 -12 0 0 0 0>"))
+    .decay(0.08).release(0.15)
+    .cutoff(1400)
+    .delay(0.4).delaytime(0.25).delayfeedback(0.4)
+    .gain(0.55)
+)</textarea>
+                <div class="strudel-footer">
+                    <span>Atajo: <code>Ctrl + Enter</code> para evaluar · <code>Esc</code> para silenciar todo</span>
+                </div>
             </div>
         `;
 
@@ -94,6 +87,11 @@ class StrudelLiveCoder {
         const btnStop = document.getElementById('btn-strudel-stop');
         if (btnStop) {
             btnStop.addEventListener('click', () => this.stopStrudel());
+        }
+
+        const btnSync = document.getElementById('btn-strudel-sync');
+        if (btnSync) {
+            btnSync.addEventListener('click', () => this.syncFromEnvironment());
         }
 
         // Ejecutar con botón PLAY
@@ -133,6 +131,8 @@ class StrudelLiveCoder {
             }
         });
 
+        this.bus.on('panic', () => this.stopStrudel());
+
         // 2. Escuchar el teclado para grabar las notas en vivo agrupando por acordes/tiempos
         this.bus.on('noteOn', (data) => {
             if (this.isRecording && data.midi) {
@@ -147,7 +147,7 @@ class StrudelLiveCoder {
             }
         });
 
-        // 3. Escuchar inyecciones desde el secuenciador circular
+        // 3. Escuchar inyecciones o solicitudes de sincronización 1:1
         this.bus.on('injectToEditor', (code) => {
             if (this.editor) {
                 this.editor.value = code;
@@ -155,6 +155,88 @@ class StrudelLiveCoder {
                 setTimeout(() => this.editor.style.boxShadow = "none", 300);
             }
         });
+
+        this.bus.on('requestStrudelSync', () => {
+            this.syncFromEnvironment();
+        });
+    }
+
+    setEnvironmentSources(sources = {}) {
+        this.env = sources;
+    }
+
+    syncFromEnvironment() {
+        if (!this.editor) return;
+        const { progressionManager: pm, soundEngine: se, drumMachine: dm } = this.env || {};
+        const bpm = parseInt(document.getElementById('loop-bpm')?.value || '90', 10) || 90;
+        const drumSteps = dm?.steps || 16;
+        const bars = drumSteps / 16;
+        const cpm = +((bpm / 4) / bars).toFixed(2);
+
+        const synthState = se ? se.getState() : { type: 'triangle', attack: 0.02, decay: 0.1, sustain: 0.3, release: 0.8, filterCutoff: 4000, reverb: 0.2, delay: 0.1 };
+        const strudelWave = ['sine', 'triangle', 'sawtooth', 'square'].includes(synthState.type)
+            ? synthState.type
+            : 'triangle';
+
+        const mapped = pm?.mappedChords || [];
+        let prevNotes = null;
+        const chordStrings = mapped.map((c, idx) => {
+            const notes = pm.getChordMidiNotes(c.chord, idx, prevNotes) || [];
+            if (pm.voiceLeadingEnabled) prevNotes = notes;
+            const sNotes = notes.map(m => this.midiToStrudel(m));
+            return sNotes.length > 0 ? `[${sNotes.join(',')}]` : '~';
+        });
+
+        const chordTrack = dm?.tracks?.[4]?.steps || [];
+        const hasRhythmicChords = chordTrack.some(v => v && typeof v === 'object');
+        let chordPattern = '~';
+        if (chordStrings.length > 0) {
+            if (hasRhythmicChords) {
+                chordPattern = chordTrack.map(step => {
+                    if (step && typeof step === 'object') {
+                        return chordStrings[step.slot % chordStrings.length];
+                    }
+                    return '~';
+                }).join(' ');
+            } else {
+                chordPattern = `<${chordStrings.join(' ')}>`;
+            }
+        }
+
+        const delayMix = Number(synthState.delay ?? 0);
+        const delayChain = delayMix > 0.01
+            ? `\n    .delay(${delayMix.toFixed(2)}).delaytime(0.25).delayfeedback(0.35)`
+            : '';
+
+        const layers = [
+            `  note("${chordPattern}")` +
+            `\n    .s("${strudelWave}")` +
+            `\n    .attack(${Math.max(0.005, Number(synthState.attack)).toFixed(2)}).decay(${Math.max(0.01, Number(synthState.decay)).toFixed(2)}).sustain(${Number(synthState.sustain).toFixed(2)}).release(${Math.max(0.02, Number(synthState.release)).toFixed(2)})` +
+            `\n    .cutoff(${Math.round(synthState.filterCutoff || 4000)})${delayChain}` +
+            `\n    .gain(0.55)`
+        ];
+
+        const drumDefs = [
+            { idx: 0, note: 'c1', sound: 'sine',     extra: '.decay(0.08).release(0.1).gain(1.0)' },
+            { idx: 1, note: 'g4', sound: 'square',   extra: '.decay(0.01).release(0.05).cutoff(1600).gain(0.7)' },
+            { idx: 2, note: 'c6', sound: 'sawtooth', extra: '.decay(0.005).release(0.02).cutoff(6000).gain(0.3)' },
+            { idx: 3, note: 'g5', sound: 'triangle', extra: '.decay(0.02).release(0.03).gain(0.45)' }
+        ];
+
+        drumDefs.forEach(def => {
+            const steps = dm?.tracks?.[def.idx]?.steps || [];
+            if (steps.some(Boolean)) {
+                const pat = steps.map(on => on ? def.note : '~').join(' ');
+                layers.push(`  note("${pat}").s("${def.sound}")${def.extra}`);
+            }
+        });
+
+        const code = `// Entorno 1:1 (${pm?.currentKey || 'C'} ${pm?.currentMode || 'ionian'} · ${bpm} BPM · ${drumSteps} pasos)\nstack(\n${layers.join(',\n')}\n).cpm(${cpm})`;
+        this.bus.emit('injectToEditor', code);
+        const footer = this.container?.querySelector('.strudel-footer span');
+        if (footer) {
+            footer.textContent = `✅ Sincronizado 1:1 (${pm?.currentKey || 'C'} ${pm?.currentMode || 'ionian'} · ${bpm} BPM · ${mapped.length} acordes) — Ctrl+Enter para evaluar`;
+        }
     }
 
     flushRecordingToEditor() {
@@ -244,6 +326,10 @@ class StrudelLiveCoder {
 
         } catch (error) {
             console.error("Error crítico en Strudel:", error);
+            const footer = this.container?.querySelector('.strudel-footer span');
+            if (footer) {
+                footer.textContent = `❌ Error en Strudel: ${error.message || error}`;
+            }
             this.editor.style.boxShadow = "0 0 10px rgba(255, 79, 79, 0.5)";
             setTimeout(() => this.editor.style.boxShadow = "none", 200);
         }

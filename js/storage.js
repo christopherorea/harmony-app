@@ -30,13 +30,11 @@ var storage = (function() {
   };
 
   module.set = function(key, value) {
-    if(module.enabled) {
-      var value = localStorage.setItem(key, value);
-      if (value === null)
-        return defaultValue;
-      else
-        return value;
-    };
+    if (module.enabled) {
+      localStorage.setItem(key, value);
+      return value;
+    }
+    return null;
   };
 
   return module;

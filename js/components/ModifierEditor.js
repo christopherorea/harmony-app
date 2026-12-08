@@ -23,6 +23,10 @@ class ModifierEditor {
             this.btnReset.addEventListener('click', () => this.resetModifiers());
         }
 
+        this.bus.on('syncModifierUI', (mods) => {
+            this.setModifiersSilently(mods);
+        });
+
         if (this.matrix) {
             this.matrix.querySelectorAll('.btn.ext').forEach(btn => {
                 btn.addEventListener('click', (e) => this.handleModifierClick(e.currentTarget));
@@ -51,6 +55,19 @@ class ModifierEditor {
         
         // Emitir el cambio de modificadores para que el acorde activo se actualice
         this.bus.emit('modifiersUpdated', Array.from(this.activeModifiers));
+    }
+
+    setModifiersSilently(mods = []) {
+        this.activeModifiers = new Set(Array.isArray(mods) ? mods : []);
+        if (this.matrix) {
+            this.matrix.querySelectorAll('.btn.ext').forEach(btn => {
+                btn.classList.toggle('active', this.activeModifiers.has(btn.dataset.value));
+            });
+        }
+        if (this.activeModifiers.size > 1 && !this.isMultiSelect) {
+            this.isMultiSelect = true;
+            this.btnMultiSelect?.classList.add('active');
+        }
     }
 
     resetModifiers() {
