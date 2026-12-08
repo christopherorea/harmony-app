@@ -100,27 +100,31 @@ class ProgressionManager {
 
         // Escuchar si el acorde actual pertenece a la progresión cargada en las cajas superiores
         this.lastDetectedChord = null;
+        this.lastDetectedData = null;
         this.isCaptureArmed = false;
 
         this.bus.on('chordDetected', (chordData) => {
             const chordName = typeof chordData === 'object' ? chordData.name : chordData;
             this.lastDetectedChord = chordName;
+            this.lastDetectedData = typeof chordData === 'object' ? chordData : null;
             this.updateProgressionStatus(chordName);
             if (this.isCaptureArmed && chordName) {
-                this.captureChord(chordName);
+                this.captureChord(chordName, this.lastDetectedData);
                 this.setCaptureArmed(false);
             }
         });
         this.bus.on('chordCleared', () => {
             this.lastDetectedChord = null;
+            this.lastDetectedData = null;
         });
         this.bus.on('panic', () => this.stopLoop());
+        this.bus.on('activeSlotTriggered', (slotIdx) => this.highlightActiveStep(slotIdx));
 
         const btnCapture = document.getElementById('btn-capture-chord');
         if (btnCapture) {
             btnCapture.addEventListener('click', () => {
                 if (this.lastDetectedChord) {
-                    this.captureChord(this.lastDetectedChord);
+                    this.captureChord(this.lastDetectedChord, this.lastDetectedData);
                     this.setCaptureArmed(false);
                 } else {
                     this.setCaptureArmed(!this.isCaptureArmed);
@@ -519,7 +523,7 @@ class ProgressionManager {
         }
     }
 
-    captureChord(chordName) {
+    captureChord(chordName, chordData = null) {
         if (!chordName) return;
         const degrees = this.getAvailableDegrees();
         const matchedRoman = degrees.find(deg => this.getChordNameForDegree(deg) === chordName);
@@ -527,8 +531,12 @@ class ProgressionManager {
 
         if (this.currentNumerals.length >= 8) {
             this.currentNumerals.shift();
+            this.slotModifiers.shift();
+            this.slotInversions.shift();
         }
         this.currentNumerals.push(token);
+        this.slotModifiers.push(Array.isArray(chordData?.extensions) ? [...chordData.extensions] : []);
+        this.slotInversions.push(chordData?.isInverted ? 1 : 0);
         this.applyCurrentNumerals('Personalizada (Capturada)');
     }
 

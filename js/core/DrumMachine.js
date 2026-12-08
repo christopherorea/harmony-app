@@ -246,11 +246,20 @@ class DrumMachine {
 
         this.tracks.forEach((track, tIdx) => {
             const row = document.createElement('div');
-            row.className = `drum-row ${track.id === 'chords' ? 'drum-row-chords' : ''}`;
+            row.className = `drum-row ${track.id === 'chords' ? 'drum-row-chords' : ''} ${track.muted ? 'track-muted' : ''}`;
 
-            const label = document.createElement('span');
+            const label = document.createElement('button');
+            label.type = 'button';
             label.className = 'drum-track-label';
-            label.textContent = track.label;
+            label.title = 'Clic para silenciar / activar esta pista';
+            label.textContent = track.muted ? `🔇 ${track.label}` : track.label;
+            label.addEventListener('click', () => {
+                track.muted = !track.muted;
+                row.classList.toggle('track-muted', track.muted);
+                label.textContent = track.muted ? `🔇 ${track.label}` : track.label;
+                if (track.id === 'chords' && track.muted) this.releaseChordNotes();
+                this.bus.emit('drumsUpdated', this.getState());
+            });
             row.appendChild(label);
 
             const stepsWrap = document.createElement('div');
@@ -350,6 +359,7 @@ class DrumMachine {
             steps: snap.steps,
             tracks: snap.tracks.map(t => ({
                 id: t.id,
+                muted: !!t.muted,
                 steps: t.steps.map(v => (v && typeof v === 'object') ? { ...v } : v)
             }))
         };
@@ -360,6 +370,7 @@ class DrumMachine {
             steps: this.steps,
             tracks: this.tracks.map(t => ({
                 id: t.id,
+                muted: !!t.muted,
                 steps: t.steps.map(v => (v && typeof v === 'object') ? { ...v } : v)
             }))
         };
@@ -377,6 +388,7 @@ class DrumMachine {
         snap.tracks.forEach(savedTrack => {
             const target = this.tracks.find(t => t.id === savedTrack.id);
             if (target && Array.isArray(savedTrack.steps)) {
+                target.muted = !!savedTrack.muted;
                 target.steps = savedTrack.steps.slice(0, this.steps).map(v =>
                     target.id === 'chords'
                         ? ((v && typeof v === 'object') ? { ...v } : null)
@@ -384,7 +396,7 @@ class DrumMachine {
                 );
             }
         });
-        this.syncPads();
+        this.renderGrid();
         this.bus.emit('drumsUpdated', this.getState());
     }
 
@@ -395,7 +407,7 @@ class DrumMachine {
             syncWithMusic: this.syncWithMusic,
             activeSection: this.activeSection,
             sectionPatterns: this.sectionPatterns,
-            tracks: this.tracks.map(t => ({ id: t.id, steps: [...t.steps] }))
+            tracks: this.tracks.map(t => ({ id: t.id, muted: !!t.muted, steps: [...t.steps] }))
         };
     }
 
@@ -418,6 +430,7 @@ class DrumMachine {
             state.tracks.forEach(savedTrack => {
                 const target = this.tracks.find(t => t.id === savedTrack.id);
                 if (target && Array.isArray(savedTrack.steps)) {
+                    target.muted = !!savedTrack.muted;
                     if (target.id === 'chords') {
                         target.steps = savedTrack.steps.slice(0, this.steps).map(v => {
                             if (v && typeof v === 'object') return { slot: Number(v.slot) || 0, type: Number(v.type) || 1 };
@@ -428,7 +441,7 @@ class DrumMachine {
                     }
                 }
             });
-            this.syncPads();
+            this.renderGrid();
         }
         this.saveCurrentSectionPattern();
         this.bus.emit('drumsUpdated', this.getState());
@@ -533,6 +546,7 @@ class DrumMachine {
         this.currentStep = 0;
         this.chordCursor = 0;
         this.releaseChordNotes();
+        this.bus.emit('activeSlotTriggered', -1);
         this.updateToggleBtn();
         this.highlightPlayhead(-1);
     }
@@ -550,16 +564,18 @@ class DrumMachine {
         const step = this.currentStep;
         const now = Tone.now();
 
-        if (this.tracks[0].steps[step]) this.kick.triggerAttackRelease('C1', '8n', now);
-        if (this.tracks[1].steps[step]) this.snare.triggerAttackRelease('16n', now);
-        if (this.tracks[2].steps[step]) this.hat.triggerAttackRelease('32n', now);
-        if (this.tracks[3].steps[step]) this.perc.triggerAttackRelease('G5', '32n', now);
+        if (!this.tracks[0].muted && this.tracks[0].steps[step]) this.kick.triggerAttackRelease('C1', '8n', now);
+        if (!this.tracks[1].muted && this.tracks[1].steps[step]) this.snare.triggerAttackRelease('16n', now);
+        if (!this.tracks[2].muted && this.tracks[2].steps[step]) this.hat.triggerAttackRelease('32n', now);
+        if (!this.tracks[3].muted && this.tracks[3].steps[step]) this.perc.triggerAttackRelease('G5', '32n', now);
 
         const chordStep = this.tracks[4]?.steps[step];
-        if (!this.skipChordsInSync && chordStep && typeof chordStep === 'object' && this.currentProgression.length > 0) {
+        if (!this.tracks[4]?.muted && !this.skipChordsInSync && chordStep && typeof chordStep === 'object' && this.currentProgression.length > 0) {
             const prevNotes = this.voiceLeadingEnabled ? [...this.activeChordNotes] : null;
             this.releaseChordNotes();
-            const chordObj = this.currentProgression[chordStep.slot % this.currentProgression.length];
+            const slotIdx = chordStep.slot % this.currentProgression.length;
+            const chordObj = this.currentProgression[slotIdx];
+            this.bus.emit('activeSlotTriggered', slotIdx);
             const notes = this.getChordMidiNotes(chordObj, prevNotes);
             this.activeChordNotes = notes;
             notes.forEach(midi => this.bus.emit('noteOn', { midi, velocity: chordStep.type === 2 ? 78 : 85 }));

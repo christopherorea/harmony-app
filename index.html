@@ -21,6 +21,7 @@
             <div class="topbar-group">
                 <span class="brand">HARMONY TOOL</span>
                 <span id="midi-status-badge" class="status-pill" title="Estado del controlador MIDI (Web MIDI)">○ Sin controlador</span>
+                <input type="text" id="session-goal" class="goal-input" maxlength="45" placeholder="Meta en 5 palabras (ej. Semilla fría Acto II)">
             </div>
 
             <div class="topbar-group">
@@ -53,6 +54,7 @@
                     <span class="field-label">BPM</span>
                     <input type="range" id="loop-bpm" min="40" max="200" value="90">
                     <span id="bpm-val" class="mono-val">90</span>
+                    <button type="button" id="btn-tap-tempo" class="btn btn-xs" title="Marca el pulso haciendo clic repetido">TAP</button>
                 </div>
             </div>
 
@@ -148,6 +150,10 @@
                         <select id="select-synth-type" class="ctrl-select">
                             <option value="sine">Sine (Suave)</option>
                             <option value="triangle">Triangle (Cálida)</option>
+                            <option value="fattriangle">Chorus Triangle (Pad Amplio)</option>
+                            <option value="fatsawtooth">Super Saw (Catedral)</option>
+                            <option value="fm">FM Cristal (Frío / Campana)</option>
+                            <option value="am">AM Orgánica (Trémolo)</option>
                             <option value="sawtooth">Sawtooth (Rica)</option>
                             <option value="square">Square (Hueca)</option>
                             <option value="white">White Noise</option>

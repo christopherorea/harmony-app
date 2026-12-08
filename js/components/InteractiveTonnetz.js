@@ -76,6 +76,7 @@ class InteractiveTonnetz {
         this.bus.on('panic', () => {
             this.activeMidiNotes.clear();
             this.activeKeys.clear();
+            this.activeElementNotes.clear();
             this.clearHighlights();
         });
 
@@ -83,6 +84,21 @@ class InteractiveTonnetz {
         this.bus.on('modifiersUpdated', (mods) => {
             this.activeModifiers = mods;
         });
+
+        window.addEventListener('mouseup', () => this.releaseAllActiveElements());
+        window.addEventListener('touchend', () => this.releaseAllActiveElements());
+        window.addEventListener('blur', () => this.releaseAllActiveElements());
+    }
+
+    releaseAllActiveElements() {
+        if (!this.activeElementNotes || this.activeElementNotes.size === 0) return;
+        const allMidis = new Set();
+        this.activeElementNotes.forEach(notes => {
+            notes.forEach(midi => allMidis.add(midi));
+        });
+        this.activeElementNotes.clear();
+        this.currentActiveChord = null;
+        allMidis.forEach(midi => this.bus.emit('noteOff', { midi }));
     }
 
     getExtendedNotes(rootMidi, modifiers, chordType = 'maj') {
@@ -265,6 +281,7 @@ class InteractiveTonnetz {
                     if (Math.abs(d23 - u) > threshold) continue;
 
                     let chordType = 'unknown';
+                    let rootPitch = n1.pitch;
                     const vertices = [n1, n2, n3];
 
                     for (let v of vertices) {
@@ -272,16 +289,20 @@ class InteractiveTonnetz {
                         const otherPitches = vertices.filter(x => x !== v).map(x => (x.pitch - root + 12) % 12);
                         if (otherPitches.includes(4) && otherPitches.includes(7)) {
                             chordType = 'major';
+                            rootPitch = root;
                             break;
                         }
                         if (otherPitches.includes(3) && otherPitches.includes(7)) {
                             chordType = 'minor';
+                            rootPitch = root;
                             break;
                         }
                     }
 
                     triangles.push({
                         type: chordType,
+                        rootPitch: rootPitch,
+                        hue: MusicTheory.getFifthsHue(rootPitch),
                         vertices: vertices,
                         midiNotes: vertices.map(v => v.midi)
                     });
@@ -343,6 +364,8 @@ class InteractiveTonnetz {
         }
 
         faces.on('mousedown', (event, d) => {
+            event.preventDefault();
+            this.releaseAllActiveElements();
             const triadNotes = d.midiNotes;
             const root = this.findTriangleRoot(d);
             
@@ -459,6 +482,9 @@ class InteractiveTonnetz {
 
         // CORRECCIÓN: Nodos individuales disparan solo su propia nota, sin invocar getExtendedNotes
         nodes.on('mousedown', (event, d) => {
+            event.preventDefault();
+            event.stopPropagation();
+            this.releaseAllActiveElements();
             this.bus.emit('noteOn', { midi: d.midi, velocity: 80 });
             this.activeElementNotes.set(d.key, [d.midi]);
         });
@@ -507,55 +533,93 @@ class InteractiveTonnetz {
         d3.selectAll('.tonnetz-face')
             .interrupt()
             .attr('fill', d => {
+                const hue = d.hue ?? MusicTheory.getFifthsHue(d.rootPitch ?? 0);
                 const allActive = d.vertices.every(v => activePitches.has(v.pitch));
                 if (allActive) {
-                    return d.type === 'major' ? 'rgba(245, 176, 65, 0.45)' : 'rgba(79, 168, 255, 0.45)';
+                    return `hsla(${hue}, 88%, 56%, 0.48)`;
                 }
                 if (this.isFaceInProgression(d)) {
-                    return 'rgba(184, 151, 66, 0.12)';
+                    return `hsla(${hue}, 80%, 50%, 0.22)`;
                 }
-                return d.type === 'major' ? 'rgba(245, 176, 65, 0.02)' : 'rgba(79, 168, 255, 0.02)';
+                return `hsla(${hue}, 65%, 45%, 0.055)`;
             })
             .attr('stroke', d => {
+                const hue = d.hue ?? MusicTheory.getFifthsHue(d.rootPitch ?? 0);
                 const allActive = d.vertices.every(v => activePitches.has(v.pitch));
                 if (allActive) return '#ffffff';
-                return this.isFaceInProgression(d) ? 'rgba(184, 151, 66, 0.42)' : 'rgba(184, 151, 66, 0.15)';
+                return this.isFaceInProgression(d)
+                    ? `hsla(${hue}, 88%, 66%, 0.72)`
+                    : `hsla(${hue}, 60%, 52%, 0.18)`;
+            })
+            .attr('stroke-width', d => {
+                const allActive = d.vertices.every(v => activePitches.has(v.pitch));
+                if (allActive) return 2.2;
+                return this.isFaceInProgression(d) ? 1.8 : 1.1;
             });
 
         d3.selectAll('.tonnetz-node circle')
             .interrupt()
             .attr('fill', d => {
-                if (activePitches.has(d.pitch)) return '#ffd700';
-                return this.progressionPitches.has(d.pitch) ? 'rgba(184, 151, 66, 0.22)' : '#121214';
+                const hue = MusicTheory.getFifthsHue(d.pitch);
+                if (activePitches.has(d.pitch)) return `hsl(${hue}, 90%, 62%)`;
+                return this.progressionPitches.has(d.pitch)
+                    ? `hsla(${hue}, 72%, 26%, 0.94)`
+                    : `hsla(${hue}, 50%, 13%, 0.9)`;
             })
             .attr('stroke', d => {
+                const hue = MusicTheory.getFifthsHue(d.pitch);
                 if (activePitches.has(d.pitch)) return '#ffffff';
-                return this.progressionPitches.has(d.pitch) ? '#d4b259' : '#b89742';
+                return this.progressionPitches.has(d.pitch)
+                    ? `hsl(${hue}, 90%, 68%)`
+                    : `hsla(${hue}, 70%, 54%, 0.58)`;
             })
-            .attr('r', d => activePitches.has(d.pitch) ? this.radius - 2 : this.radius - 4);
+            .attr('stroke-width', d => {
+                if (activePitches.has(d.pitch)) return 2.5;
+                return this.progressionPitches.has(d.pitch) ? 2.3 : 1.5;
+            })
+            .attr('r', d => activePitches.has(d.pitch) ? this.radius - 1 : this.radius - 4);
 
         d3.selectAll('.tonnetz-node text')
             .interrupt()
-            .attr('fill', d => activePitches.has(d.pitch) ? '#000000' : '#ffffff');
+            .attr('fill', d => activePitches.has(d.pitch) ? '#08090d' : '#f3f5fa');
     }
 
     clearHighlights() {
         d3.selectAll('.tonnetz-face')
             .interrupt()
             .attr('fill', d => {
-                if (this.isFaceInProgression(d)) return 'rgba(184, 151, 66, 0.12)';
-                return d.type === 'major' ? 'rgba(245, 176, 65, 0.02)' : 'rgba(79, 168, 255, 0.02)';
+                const hue = d.hue ?? MusicTheory.getFifthsHue(d.rootPitch ?? 0);
+                return this.isFaceInProgression(d)
+                    ? `hsla(${hue}, 80%, 50%, 0.22)`
+                    : `hsla(${hue}, 65%, 45%, 0.055)`;
             })
-            .attr('stroke', d => this.isFaceInProgression(d) ? 'rgba(184, 151, 66, 0.42)' : 'rgba(184, 151, 66, 0.15)');
+            .attr('stroke', d => {
+                const hue = d.hue ?? MusicTheory.getFifthsHue(d.rootPitch ?? 0);
+                return this.isFaceInProgression(d)
+                    ? `hsla(${hue}, 88%, 66%, 0.72)`
+                    : `hsla(${hue}, 60%, 52%, 0.18)`;
+            })
+            .attr('stroke-width', d => this.isFaceInProgression(d) ? 1.8 : 1.1);
 
         d3.selectAll('.tonnetz-node circle')
             .interrupt()
-            .attr('fill', d => this.progressionPitches.has(d.pitch) ? 'rgba(184, 151, 66, 0.22)' : '#121214')
-            .attr('stroke', d => this.progressionPitches.has(d.pitch) ? '#d4b259' : '#b89742')
+            .attr('fill', d => {
+                const hue = MusicTheory.getFifthsHue(d.pitch);
+                return this.progressionPitches.has(d.pitch)
+                    ? `hsla(${hue}, 72%, 26%, 0.94)`
+                    : `hsla(${hue}, 50%, 13%, 0.9)`;
+            })
+            .attr('stroke', d => {
+                const hue = MusicTheory.getFifthsHue(d.pitch);
+                return this.progressionPitches.has(d.pitch)
+                    ? `hsl(${hue}, 90%, 68%)`
+                    : `hsla(${hue}, 70%, 54%, 0.58)`;
+            })
+            .attr('stroke-width', d => this.progressionPitches.has(d.pitch) ? 2.3 : 1.5)
             .attr('r', this.radius - 4);
 
         d3.selectAll('.tonnetz-node text')
             .interrupt()
-            .attr('fill', '#ffffff');
+            .attr('fill', '#f3f5fa');
     }
 }

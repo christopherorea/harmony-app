@@ -59,6 +59,10 @@ class SoundEngine {
         } catch (e) { }
     }
 
+    isSpecialVoiceType(type) {
+        return type === 'fm' || type === 'am';
+    }
+
     createSynth(type) {
         if (this.synth) {
             this.releaseAllVoices();
@@ -81,6 +85,25 @@ class SoundEngine {
                 noise: { type: noiseType },
                 envelope: envConfig
             }).connect(this.filter);
+        } else if (this.synthType === 'fm') {
+            this.synth = new Tone.PolySynth(Tone.FMSynth, { maxPolyphony: this.maxVoices }).connect(this.filter);
+            this.synth.set({
+                volume: -11,
+                harmonicity: 2,
+                modulationIndex: 3.5,
+                oscillator: { type: 'sine' },
+                modulation: { type: 'triangle' },
+                envelope: envConfig
+            });
+        } else if (this.synthType === 'am') {
+            this.synth = new Tone.PolySynth(Tone.AMSynth, { maxPolyphony: this.maxVoices }).connect(this.filter);
+            this.synth.set({
+                volume: -10,
+                harmonicity: 1.5,
+                oscillator: { type: 'triangle' },
+                modulation: { type: 'sine' },
+                envelope: envConfig
+            });
         } else {
             this.synth = new Tone.PolySynth(Tone.Synth, { maxPolyphony: this.maxVoices }).connect(this.filter);
             this.synth.set({
@@ -223,9 +246,11 @@ class SoundEngine {
 
     attachEvents() {
         this.bus.on('synthTypeChanged', (type) => {
-            const wasNoise = this.isNoiseType(this.synthType);
-            const isNoise = this.isNoiseType(type);
-            if (wasNoise !== isNoise || isNoise) {
+            const rebuildNeeded = this.isNoiseType(this.synthType) !== this.isNoiseType(type)
+                || this.isNoiseType(type)
+                || this.isSpecialVoiceType(this.synthType)
+                || this.isSpecialVoiceType(type);
+            if (rebuildNeeded) {
                 this.createSynth(type);
             } else {
                 this.synthType = type;

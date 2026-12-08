@@ -49,6 +49,7 @@ class SessionExporter {
         return {
             version: 2,
             name: document.getElementById('prog-name')?.textContent || 'Custom Session',
+            goal: document.getElementById('session-goal')?.value || '',
             key: pm?.currentKey || 'C',
             mode: pm?.currentMode || 'ionian',
             bpm: this.getBpm(),
@@ -122,7 +123,8 @@ class SessionExporter {
             const secDrumSnap = this.drumMachine?.sectionPatterns?.[id] || this.drumMachine?.snapshotCurrentPattern?.();
             const secSteps = secDrumSnap?.steps || drumSteps;
             const secBarTicks = stepTicks * secSteps;
-            const chordTrackSteps = secDrumSnap?.tracks?.[4]?.steps || [];
+            const chordTrackObj = secDrumSnap?.tracks?.[4];
+            const chordTrackSteps = (!chordTrackObj?.muted && chordTrackObj?.steps) ? chordTrackObj.steps : [];
             const hasRhythmicChords = chordTrackSteps.some(v => v && typeof v === 'object');
 
             const chords = numerals.map((roman, idx) => ({
@@ -185,7 +187,7 @@ class SessionExporter {
                 for (let relTick = 0; relTick < secLenTicks; relTick += stepTicks) {
                     const stepIdx = Math.floor(relTick / stepTicks) % secSteps;
                     secDrumSnap.tracks.slice(0, 4).forEach(track => {
-                        if (track.steps[stepIdx]) {
+                        if (!track.muted && track.steps[stepIdx]) {
                             const note = drumMap[track.id] || 36;
                             const absTick = sectionStartTick + relTick;
                             drumEvents.push({ tick: absTick, type: 0x99, note, vel: 95 });

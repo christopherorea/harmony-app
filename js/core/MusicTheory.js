@@ -29,21 +29,22 @@ class MusicTheory {
     }
 
     analyzeHarmony() {
-        const notes = Array.from(new Set(Array.from(this.activeNotes).map(m => m % 12))).sort((a, b) => a - b);
+        const midiArr = Array.from(this.activeNotes).sort((a, b) => a - b);
+        const notes = Array.from(new Set(midiArr.map(m => m % 12))).sort((a, b) => a - b);
         
         if (notes.length < 3) {
             this.bus.emit('chordCleared');
             return;
         }
 
-        const chordData = this.detectChord(notes);
+        const bassPitch = midiArr.length > 0 ? (midiArr[0] % 12) : null;
+        const chordData = this.detectChord(notes, bassPitch);
         if (chordData) {
             this.bus.emit('chordDetected', chordData);
         }
     }
 
-    detectChord(notes) {
-        // Mapa de enarmónicos para el círculo de quintas
+    detectChord(notes, bassPitch = null) {
         const enharmonicMap = {
             'C#': 'Db',
             'D#': 'Eb',
@@ -52,63 +53,111 @@ class MusicTheory {
             'A#': 'Bb'
         };
 
-        // Función auxiliar: obtiene el índice del círculo para un Pitch Class (0-11)
         const getCircleIndex = (pitchClass) => {
             const noteName = this.noteNames[pitchClass];
             const circleName = enharmonicMap[noteName] || noteName;
             return this.circleOfFifthsOrder.indexOf(circleName);
         };
 
-        // Recorremos cada nota del acorde como posible raíz para soportar inversiones
-        for (let i = 0; i < notes.length; i++) {
-            const root = notes[i];
+        // Priorizar la nota más grave como posible raíz primero (desempata C6 vs Am7)
+        const candidates = [...notes].sort((a, b) => {
+            if (a === bassPitch) return -1;
+            if (b === bassPitch) return 1;
+            return 0;
+        });
+
+        let bestMatch = null;
+
+        for (const root of candidates) {
             const intervals = notes.map(n => (n - root + 12) % 12);
-            
             const rootName = this.noteNames[root];
-            const displayName = enharmonicMap[rootName] || rootName;
+            const displayName = (enharmonicMap[rootName] || rootName).split('/')[0];
 
-            const hasMajorThird = intervals.includes(4);
-            const hasMinorThird = intervals.includes(3);
-            const hasPerfectFifth = intervals.includes(7);
-            const hasAugmentedFifth = intervals.includes(8);
-            const hasDiminishedFifth = intervals.includes(6);
+            const hasMaj3 = intervals.includes(4);
+            const hasMin3 = intervals.includes(3);
+            const hasSus4 = !hasMaj3 && !hasMin3 && intervals.includes(5);
+            const hasSus2 = !hasMaj3 && !hasMin3 && intervals.includes(2);
+            const hasP5 = intervals.includes(7);
+            const hasAug5 = intervals.includes(8);
+            const hasDim5 = intervals.includes(6);
+            const hasMin7 = intervals.includes(10);
+            const hasMaj7 = intervals.includes(11);
+            const has6 = intervals.includes(9);
+            const has9 = intervals.includes(2);
 
-            if (hasMajorThird && hasPerfectFifth) {
-                return { 
-                    name: `${displayName} Maj`, 
-                    rootIndex: getCircleIndex(root), 
-                    mode: 'ionian', 
-                    notes: notes 
-                };
+            let baseQuality = null;
+            let mode = 'ionian';
+            let circleIdx = getCircleIndex(root);
+            const extensions = [];
+            let suffix = '';
+
+            if (hasMaj3 && (hasP5 || (!hasAug5 && !hasDim5 && (hasMin7 || hasMaj7)))) {
+                baseQuality = 'Maj';
+                mode = hasMin7 ? 'mixolydian' : 'ionian';
+                if (hasMaj7 && has9) { suffix = 'Maj9'; extensions.push('maj9'); }
+                else if (hasMaj7) { suffix = 'Maj7'; extensions.push('maj7'); }
+                else if (hasMin7 && has9) { suffix = '9'; extensions.push('7', '9'); }
+                else if (hasMin7) { suffix = '7'; extensions.push('7'); }
+                else if (has6) { suffix = '6'; extensions.push('6'); }
+                else if (has9) { suffix = 'add9'; extensions.push('add9'); }
+            } else if (hasMin3 && (hasP5 || (!hasDim5 && (hasMin7 || hasMaj7)))) {
+                baseQuality = 'Min';
+                mode = 'aeolian';
+                circleIdx = getCircleIndex((root + 3) % 12);
+                if (hasMin7 && has9) { suffix = 'm9'; extensions.push('7', '9'); }
+                else if (hasMin7) { suffix = 'm7'; extensions.push('7'); }
+                else if (hasMaj7) { suffix = 'm(Maj7)'; extensions.push('maj7'); }
+                else if (has6) { suffix = 'm6'; extensions.push('6'); }
+                else if (has9) { suffix = 'm(add9)'; extensions.push('add9'); }
+                else { suffix = 'm'; }
+            } else if (hasMin3 && hasDim5) {
+                baseQuality = 'Dim';
+                mode = 'locrian';
+                if (hasMin7) { suffix = 'ø7'; extensions.push('halfDim'); }
+                else if (has6) { suffix = 'dim7'; extensions.push('dim7'); }
+                else { suffix = 'dim'; }
+            } else if (hasMaj3 && hasAug5) {
+                baseQuality = 'Aug';
+                mode = 'lydian';
+                suffix = 'aug';
+                extensions.push('aug');
+            } else if (hasSus4 && hasP5) {
+                baseQuality = 'Maj';
+                suffix = hasMin7 ? '7sus4' : 'sus4';
+                extensions.push('sus4');
+                if (hasMin7) extensions.push('7');
+            } else if (hasSus2 && hasP5) {
+                baseQuality = 'Maj';
+                suffix = 'sus2';
+                extensions.push('sus2');
             }
-            if (hasMinorThird && hasPerfectFifth) {
-                // Acorde Menor: El índice del círculo corresponde a su Relativa Mayor (+3 semitonos)
-                const relativeMajor = (root + 3) % 12;
-                return { 
-                    name: `${rootName} Min`, 
-                    rootIndex: getCircleIndex(relativeMajor), 
-                    mode: 'aeolian', 
-                    notes: notes 
-                };
-            }
-            if (hasMajorThird && hasAugmentedFifth) {
-                return { 
-                    name: `${displayName} Aug`, 
-                    rootIndex: getCircleIndex(root), 
-                    mode: 'lydian', 
-                    notes: notes 
-                };
-            }
-            if (hasMinorThird && hasDiminishedFifth) {
-                return { 
-                    name: `${displayName} Dim`, 
-                    rootIndex: getCircleIndex(root), 
-                    mode: 'locrian', 
-                    notes: notes 
-                };
+
+            if (baseQuality) {
+                const bassName = (bassPitch !== null && bassPitch !== root)
+                    ? `/${(enharmonicMap[this.noteNames[bassPitch]] || this.noteNames[bassPitch]).split('/')[0]}`
+                    : '';
+                const pretty = baseQuality === 'Maj' && !suffix
+                    ? `${displayName}${bassName}`
+                    : `${displayName}${suffix}${bassName}`;
+
+                const score = (root === bassPitch ? 10 : 0) + (hasP5 ? 4 : 0) + extensions.length;
+                if (!bestMatch || score > bestMatch.score) {
+                    bestMatch = {
+                        score,
+                        data: {
+                            name: `${displayName} ${baseQuality}`,
+                            fullName: pretty,
+                            extensions,
+                            isInverted: bassPitch !== null && bassPitch !== root,
+                            rootIndex: circleIdx,
+                            mode,
+                            notes
+                        }
+                    };
+                }
             }
         }
-        return null;
+        return bestMatch ? bestMatch.data : null;
     }
 
     /**
@@ -244,5 +293,14 @@ class MusicTheory {
         if (rootPitch === undefined) return [];
         const intervals = type === 'min' ? [0, 3, 7] : type === 'dim' ? [0, 3, 6] : [0, 4, 7];
         return intervals.map(i => (rootPitch + i) % 12);
+    }
+
+    /**
+     * Devuelve el matiz HSL (0-360) según la posición de la nota en el Círculo de Quintas (30° por quinta).
+     */
+    static getFifthsHue(pitchClass) {
+        const pc = ((pitchClass % 12) + 12) % 12;
+        const fifthsIndex = (pc * 7) % 12; // 0=C, 1=G, 2=D, 3=A, 4=E, 5=B, 6=F#, 7=Db, 8=Ab, 9=Eb, 10=Bb, 11=F
+        return (210 + fifthsIndex * 30) % 360;
     }
 }

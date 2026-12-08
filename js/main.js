@@ -35,6 +35,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function captureSnapshotObj() {
         progressionManager.saveCurrentSectionState();
         return {
+            goal: document.getElementById('session-goal')?.value || '',
             key: appState.currentKey,
             mode: appState.currentMode,
             bpm: parseInt(document.getElementById('loop-bpm')?.value || '90', 10),
@@ -144,6 +145,7 @@ document.addEventListener('DOMContentLoaded', () => {
     appBus.on('drumsUpdated', () => savePersistentState());
     document.getElementById('loop-bpm')?.addEventListener('input', savePersistentState);
     document.getElementById('select-kbd-mode')?.addEventListener('change', savePersistentState);
+    document.getElementById('session-goal')?.addEventListener('input', savePersistentState);
 
     function restorePersistentState() {
         let saved = null;
@@ -163,6 +165,10 @@ document.addEventListener('DOMContentLoaded', () => {
             const bpmVal = document.getElementById('bpm-val');
             if (bpmInput) bpmInput.value = saved.bpm;
             if (bpmVal) bpmVal.textContent = saved.bpm;
+        }
+        if (typeof saved.goal === 'string') {
+            const goalEl = document.getElementById('session-goal');
+            if (goalEl) goalEl.value = saved.goal;
         }
 
         if (saved.kbdMode) {
@@ -253,6 +259,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (bpmVal) bpmVal.textContent = snap.bpm;
             if (progressionManager.isPlaying) progressionManager.restartLoopInterval();
         }
+        if (typeof snap.goal === 'string') {
+            const goalEl = document.getElementById('session-goal');
+            if (goalEl) goalEl.value = snap.goal;
+        }
         if (snap.kbdMode) {
             const selectKbd = document.getElementById('select-kbd-mode');
             if (selectKbd) {
@@ -341,6 +351,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (timerBtn) {
         let remainingSec = 35 * 60;
         let timerInterval = null;
+        let lastPhase = 'Prep';
         const getPhaseLabel = (sec) => {
             const elapsedMin = (35 * 60 - sec) / 60;
             if (elapsedMin < 2) return 'Prep';
@@ -349,10 +360,22 @@ document.addEventListener('DOMContentLoaded', () => {
             if (elapsedMin < 30) return 'Sec. B';
             return 'Cierre';
         };
+        const chimePhase = () => {
+            if (soundEngine?.muted) return;
+            try {
+                appBus.emit('noteOn', { midi: 84, velocity: 45 });
+                setTimeout(() => appBus.emit('noteOff', { midi: 84 }), 180);
+            } catch (e) { }
+        };
         const renderTimer = () => {
             const m = String(Math.floor(remainingSec / 60)).padStart(2, '0');
             const s = String(remainingSec % 60).padStart(2, '0');
-            timerBtn.textContent = `⏱️ ${m}:${s} · ${getPhaseLabel(remainingSec)}`;
+            const phase = getPhaseLabel(remainingSec);
+            if (timerInterval && phase !== lastPhase) {
+                lastPhase = phase;
+                chimePhase();
+            }
+            timerBtn.textContent = `⏱️ ${m}:${s} · ${phase}`;
             timerBtn.classList.toggle('running', !!timerInterval);
         };
         timerBtn.addEventListener('click', () => {
@@ -397,10 +420,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Presets rápidos de sonido para bocetar sin perder tiempo
     const quickSoundPresets = {
-        catedral: { type: 'triangle', attack: 0.35, decay: 0.4, sustain: 0.65, release: 2.4, filterCutoff: 1600, filterQ: 1.2, reverb: 0.65, delay: 0.22 },
-        pluck:    { type: 'sine',     attack: 0.01, decay: 0.22, sustain: 0.05, release: 0.55, filterCutoff: 2800, filterQ: 2.0, reverb: 0.25, delay: 0.35 },
-        sub:      { type: 'triangle', attack: 0.01, decay: 0.18, sustain: 0.5,  release: 0.35, filterCutoff: 650,  filterQ: 1.5, reverb: 0.0,  delay: 0.0 },
-        polvo:    { type: 'pink',     attack: 0.45, decay: 0.5,  sustain: 0.4,  release: 2.2,  filterCutoff: 1100, filterQ: 2.5, reverb: 0.55, delay: 0.30 }
+        catedral: { type: 'fattriangle', attack: 0.35, decay: 0.4, sustain: 0.65, release: 2.4, filterCutoff: 1600, filterQ: 1.2, reverb: 0.65, delay: 0.22 },
+        pluck:    { type: 'fm',          attack: 0.01, decay: 0.25, sustain: 0.08, release: 0.65, filterCutoff: 3200, filterQ: 1.8, reverb: 0.30, delay: 0.35 },
+        sub:      { type: 'triangle',    attack: 0.01, decay: 0.18, sustain: 0.5,  release: 0.35, filterCutoff: 650,  filterQ: 1.5, reverb: 0.0,  delay: 0.0 },
+        polvo:    { type: 'pink',        attack: 0.45, decay: 0.5,  sustain: 0.4,  release: 2.2,  filterCutoff: 1100, filterQ: 2.5, reverb: 0.55, delay: 0.30 }
     };
 
     document.querySelectorAll('.sound-preset-btn').forEach(btn => {
@@ -418,7 +441,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // Puente de Sincronización Armónica y Propagación de Estado
     appBus.on('chordDetected', (chordData) => {
         const readout = document.getElementById('live-chord-readout');
-        if (readout && chordData?.name) readout.textContent = chordData.name;
+        if (readout && (chordData?.fullName || chordData?.name)) {
+            readout.textContent = chordData.fullName || chordData.name;
+        }
         circle.highlightKeyGroup(chordData.rootIndex, chordData.mode);
         progressionManager.updateProgressionStatus(chordData);
     });
@@ -474,6 +499,45 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         if (data.drums) {
             drumMachine.setState(data.drums);
+        }
+        if (typeof data.goal === 'string') {
+            const goalEl = document.getElementById('session-goal');
+            if (goalEl) goalEl.value = data.goal;
+        }
+    });
+
+    // Tap Tempo + Barra espaciadora para Play/Stop
+    const tapTimes = [];
+    document.getElementById('btn-tap-tempo')?.addEventListener('click', () => {
+        const now = performance.now();
+        if (tapTimes.length > 0 && now - tapTimes[tapTimes.length - 1] > 2200) {
+            tapTimes.length = 0;
+        }
+        tapTimes.push(now);
+        if (tapTimes.length > 5) tapTimes.shift();
+        if (tapTimes.length >= 2) {
+            let sum = 0;
+            for (let i = 1; i < tapTimes.length; i++) sum += (tapTimes[i] - tapTimes[i - 1]);
+            const avgMs = sum / (tapTimes.length - 1);
+            const bpm = Math.max(40, Math.min(200, Math.round(60000 / avgMs)));
+            const bpmInput = document.getElementById('loop-bpm');
+            if (bpmInput) {
+                bpmInput.value = bpm;
+                bpmInput.dispatchEvent(new Event('input'));
+            }
+        }
+    });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && !e.repeat) {
+            const tag = e.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+            e.preventDefault();
+            if (document.getElementById('tab-drums')?.classList.contains('active')) {
+                document.getElementById('btn-drum-toggle')?.click();
+            } else {
+                document.getElementById('btn-toggle-loop')?.click();
+            }
         }
     });
 

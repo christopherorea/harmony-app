@@ -187,7 +187,8 @@ stack(
             return sNotes.length > 0 ? `[${sNotes.join(',')}]` : '~';
         });
 
-        const chordTrack = dm?.tracks?.[4]?.steps || [];
+        const chordTrackObj = dm?.tracks?.[4];
+        const chordTrack = (!chordTrackObj?.muted && chordTrackObj?.steps) ? chordTrackObj.steps : [];
         const hasRhythmicChords = chordTrack.some(v => v && typeof v === 'object');
         let chordPattern = '~';
         if (chordStrings.length > 0) {
@@ -224,7 +225,8 @@ stack(
         ];
 
         drumDefs.forEach(def => {
-            const steps = dm?.tracks?.[def.idx]?.steps || [];
+            const trackObj = dm?.tracks?.[def.idx];
+            const steps = (!trackObj?.muted && trackObj?.steps) ? trackObj.steps : [];
             if (steps.some(Boolean)) {
                 const pat = steps.map(on => on ? def.note : '~').join(' ');
                 layers.push(`  note("${pat}").s("${def.sound}")${def.extra}`);

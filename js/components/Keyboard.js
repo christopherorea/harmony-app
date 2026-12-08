@@ -82,6 +82,10 @@ class Keyboard {
                 key.style.left = `${leftPct}%`;
                 key.style.width = `${widthPct}%`;
             } else {
+                if (midiNote % 12 === 0) {
+                    const octNum = Math.floor(midiNote / 12) - 1;
+                    key.innerHTML = `<span class="key-c-label">C${octNum}</span>`;
+                }
                 whiteIndex++;
             }
 

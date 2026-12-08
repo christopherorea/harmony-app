@@ -72,6 +72,21 @@ html, body {
     border-color: rgba(126, 231, 135, 0.4);
 }
 
+.goal-input {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 0.76rem;
+    padding: 4px 8px;
+    width: 220px;
+    outline: none;
+}
+
+.goal-input:focus {
+    border-color: var(--gold);
+}
+
 .field-label {
     font-size: 0.74rem;
     color: var(--muted);
@@ -344,9 +359,9 @@ html, body {
 
 .circle-node {
     position: absolute;
-    background: var(--surface-2);
-    color: var(--muted);
-    border: 1.5px solid var(--border);
+    background: hsla(var(--node-hue, 230), 35%, 14%, 0.9);
+    color: #c8d0e0;
+    border: 1.5px solid hsla(var(--node-hue, 230), 65%, 52%, 0.42);
     border-radius: 50%;
     display: flex;
     flex-direction: column;
@@ -358,10 +373,10 @@ html, body {
 }
 
 .circle-node.active {
-    background: var(--accent-soft);
+    background: hsla(var(--node-hue, 250), 75%, 30%, 0.85);
     color: #fff;
-    border-color: var(--accent);
-    box-shadow: 0 0 14px rgba(139, 124, 246, 0.4);
+    border-color: hsl(var(--node-hue, 250), 90%, 68%);
+    box-shadow: 0 0 14px hsla(var(--node-hue, 250), 85%, 58%, 0.48);
     z-index: 10;
 }
 
@@ -594,6 +609,18 @@ html, body {
     background: #eef1f7;
     border-right: 1px solid #b8c0d0;
     z-index: 1;
+    position: relative;
+}
+
+.key-c-label {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.62rem;
+    font-weight: 700;
+    color: #6b7385;
+    pointer-events: none;
 }
 
 .key.white:last-child {
@@ -764,9 +791,24 @@ html, body {
 }
 
 .drum-track-label {
-    font-size: 0.8rem;
+    font-size: 0.76rem;
     font-weight: 600;
     color: var(--text);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 3px 4px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.drum-track-label:hover {
+    border-color: var(--border);
+    background: var(--surface-2);
+}
+
+.drum-row.track-muted {
+    opacity: 0.42;
 }
 
 .drum-steps {
